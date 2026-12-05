@@ -25,13 +25,15 @@
   <span id="kpi"></span>
   <label><input type="checkbox" id="onlyDone"> เฉพาะที่เสร็จ</label>
   <label><input type="checkbox" id="showArc" checked> งานสถาปัตย์</label>
+  <label><input type="checkbox" id="showMep" checked> งานระบบ</label>
   <span id="upd" style="opacity:.75"></span>
 </div>
 <div id="side">
   <div><span class="sw" style="background:#2ecc71"></span>เสร็จแล้ว (✓)
        <span class="sw" style="background:#5dade2;margin-left:8px"></span>บางส่วน
        <span class="sw" style="background:#d5d8dc;margin-left:8px"></span>ยังไม่ทำ
-       <span class="sw" style="background:#eadcc0;margin-left:8px"></span>สถาปัตย์ยังไม่ทำ</div>
+       <span class="sw" style="background:#eadcc0;margin-left:8px"></span>สถาปัตย์ยังไม่ทำ
+       <span class="sw" style="background:#c39bd3;margin-left:8px"></span>งานระบบยังไม่ทำ</div>
   <table id="tbl"></table>
   <div id="info"></div>
 </div>
@@ -41,10 +43,10 @@
 <script src="sub_model.js?v=1"></script>
 <script>
 // sub_model.js -> window.SUB_MODEL = {S7:{building, msl0, scope, elements:[[id, group, sub, type, zone, qty, x0,y0,z0,x1,y1,z1, unit, parts|0], ...]}, ...}  parts = [[x0,y0,z0,x1,y1,z1], ...] for walls cut by openings
-// unit: m3 (structure, default) | m2 | ea (architecture: group starts with 'Arc')
+// unit: m3 (structure, default) | m2 | ea | m (architecture: group starts with 'Arc'; MEP: 'Mep')
 // status_<code>.js -> window.SUB_STATUS = {id: [date, m3done], ...}  (written by each building's workbook macro PublishStatus)
-const M = window.SUB_MODEL, GROUP_ORDER = ['Footing', 'Column', 'Beam', 'Slab', 'Stair', 'CableEntry', 'ArcWall', 'ArcOpening', 'ArcFloor', 'ArcRoof'];
-const UNIT = { m3: 'ม³', m2: 'ม²', ea: 'ชุด' }, isArc = g => g.startsWith('Arc');
+const M = window.SUB_MODEL, GROUP_ORDER = ['Footing', 'Column', 'Beam', 'Slab', 'Stair', 'CableEntry', 'ArcWall', 'ArcOpening', 'ArcFloor', 'ArcRoof', 'MepEE', 'MepAC', 'MepSN'];
+const UNIT = { m3: 'ม³', m2: 'ม²', ea: 'ชุด', m: 'ม.' }, isArc = g => g.startsWith('Arc'), isMep = g => g.startsWith('Mep');
 const scene = new THREE.Scene(); scene.background = new THREE.Color(0xf4f6f8);
 const cam = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 2000); cam.up.set(0, 0, 1);
 const ren = new THREE.WebGLRenderer({ antialias: true }); ren.setPixelRatio(devicePixelRatio);
@@ -57,7 +59,7 @@ let meshes = [], code = null, status = {};
 const sel = document.getElementById('bld');
 Object.keys(M).forEach(k => sel.add(new Option(M[k].building + ' (' + k + ')', k)));
 sel.value = (location.hash.slice(1) || Object.keys(M)[0]); sel.onchange = () => { location.hash = sel.value; status = {}; build(); loadStatus(); };
-document.getElementById('onlyDone').onchange = paint; document.getElementById('showArc').onchange = paint;
+document.getElementById('onlyDone').onchange = paint; document.getElementById('showArc').onchange = paint; document.getElementById('showMep').onchange = paint;
 function state(id, vol) {
   const s = status[id]; if (!s) return 0;
   if (s[0]) return 1;
@@ -83,18 +85,19 @@ function build() {
   paint();
 }
 function paint() {
-  const only = document.getElementById('onlyDone').checked, arc = document.getElementById('showArc').checked, sum = {};
-  let tv = 0, dv = 0, an = 0, ad = 0;
+  const only = document.getElementById('onlyDone').checked, arc = document.getElementById('showArc').checked, mep = document.getElementById('showMep').checked, sum = {};
+  let tv = 0, dv = 0, an = 0, ad = 0, mn_ = 0, md = 0;
   meshes.forEach(m => {
     const [id, g, sub, type, zone, vol] = m.userData, f = state(id, vol);
-    m.material.color.set(f >= 1 ? 0x2ecc71 : f > 0 ? 0x5dade2 : isArc(g) ? 0xeadcc0 : 0xd5d8dc);
-    m.material.opacity = g === 'Slab' ? .55 : g === 'ArcOpening' ? .45 : .95; m.visible = (!only || f > 0) && (arc || !isArc(g));
+    m.material.color.set(f >= 1 ? 0x2ecc71 : f > 0 ? 0x5dade2 : isArc(g) ? 0xeadcc0 : isMep(g) ? 0xc39bd3 : 0xd5d8dc);
+    m.material.opacity = g === 'Slab' ? .55 : g === 'ArcOpening' ? .45 : .95; m.visible = (!only || f > 0) && (arc || !isArc(g)) && (mep || !isMep(g));
     if (!m.first) return;
     const k = g + '|' + sub; sum[k] = sum[k] || [0, 0, 0, 0]; sum[k][0]++; sum[k][1] += f >= 1; sum[k][2] += vol; sum[k][3] += vol * f;
-    if (isArc(g)) { an++; ad += f; } else { tv += vol; dv += vol * f; }
+    if (isArc(g)) { an++; ad += f; } else if (isMep(g)) { mn_++; md += f; } else { tv += vol; dv += vol * f; }
   });
   document.getElementById('kpi').textContent = 'โครงสร้าง ' + (tv ? (100 * dv / tv).toFixed(1) : 0) + '% (' + dv.toFixed(1) + ' / ' + tv.toFixed(1) + ' ม³)' +
-    (an ? ' | สถาปัตย์ ' + (100 * ad / an).toFixed(1) + '% (ชิ้น)' : '');
+    (an ? ' | สถาปัตย์ ' + (100 * ad / an).toFixed(1) + '% (ชิ้น)' : '') +
+    (mn_ ? ' | งานระบบ ' + (100 * md / mn_).toFixed(1) + '% (ชิ้น)' : '');
   const rows = Object.entries(sum).sort((a, b) => GROUP_ORDER.indexOf(a[0].split('|')[0]) - GROUP_ORDER.indexOf(b[0].split('|')[0]));
   document.getElementById('tbl').innerHTML = '<tr><td><b>งาน</b></td><td class="n"><b>ชิ้น</b></td><td class="n"><b>%</b></td></tr>' +
     rows.map(([k, v]) => `<tr><td>${k.split('|')[1]}</td><td class="n">${v[1]}/${v[0]}</td><td class="n">${(100 * v[3] / v[2]).toFixed(0)}</td></tr>`).join('') +
