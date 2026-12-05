@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Substation progress 3D</title>
+<style>
+  html, body { margin: 0; height: 100%; font-family: Tahoma, sans-serif; background: #f4f6f8; }
+  #bar { position: absolute; top: 0; left: 0; right: 0; padding: 8px 12px; background: #1f3b57; color: #fff; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; z-index: 2; }
+  #bar select, #bar button { font: inherit; padding: 3px 6px; }
+  #kpi { font-weight: bold; }
+  #side { position: absolute; top: 52px; right: 8px; width: 290px; max-height: calc(100% - 64px); overflow: auto; background: #fff; border-radius: 6px; box-shadow: 0 1px 4px #0003; padding: 10px; font-size: 13px; z-index: 2; }
+  #side table { width: 100%; border-collapse: collapse; }
+  #side td { padding: 2px 4px; border-bottom: 1px solid #eee; }
+  #side td.n { text-align: right; }
+  #info { margin-top: 10px; padding: 8px; background: #fffbe6; border: 1px solid #f0e0a0; border-radius: 4px; display: none; white-space: pre-line; }
+  .sw { display: inline-block; width: 10px; height: 10px; margin-right: 4px; border: 1px solid #0003; }
+  #c { position: absolute; inset: 0; }
+</style>
+</head>
+<body>
+<div id="bar">
+  <span>อาคาร</span>
+  <select id="bld"></select>
+  <span id="kpi"></span>
+  <label><input type="checkbox" id="onlyDone"> เฉพาะที่เสร็จ</label>
+  <span id="upd" style="opacity:.75"></span>
+</div>
+<div id="side">
+  <div><span class="sw" style="background:#2ecc71"></span>เสร็จแล้ว (✓)
+       <span class="sw" style="background:#5dade2;margin-left:8px"></span>บางส่วน
+       <span class="sw" style="background:#d5d8dc;margin-left:8px"></span>ยังไม่ทำ</div>
+  <table id="tbl"></table>
+  <div id="info"></div>
+</div>
+<div id="c"></div>
+<script src="three.min.js"></script>
+<script src="OrbitControls.js"></script>
+<script src="sub_model.js?v=1"></script>
+<script>
+// sub_model.js -> window.SUB_MODEL = {S7:{building, msl0, scope, elements:[[id, group, sub, type, zone, vol, x0,y0,z0,x1,y1,z1], ...]}, ...}
+// status_<code>.js -> window.SUB_STATUS = {id: [date, m3done], ...}  (written by each building's workbook macro PublishStatus)
+const M = window.SUB_MODEL, GROUP_ORDER = ['Footing', 'Column', 'Beam', 'Slab', 'Stair', 'CableEntry'];
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0xf4f6f8);
+const cam = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 2000); cam.up.set(0, 0, 1);
+const ren = new THREE.WebGLRenderer({ antialias: true }); ren.setPixelRatio(devicePixelRatio);
+document.getElementById('c').appendChild(ren.domElement);
+const ctl = new THREE.OrbitControls(cam, ren.domElement);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x888888, 0.9));
+const dl = new THREE.DirectionalLight(0xffffff, 0.5); dl.position.set(30, -40, 60); scene.add(dl);
+const geo = new THREE.BoxGeometry(1, 1, 1), edges = new THREE.EdgesGeometry(geo);
+let meshes = [], code = null, status = {};
+const sel = document.getElementById('bld');
+Object.keys(M).forEach(k => sel.add(new Option(M[k].building + ' (' + k + ')', k)));
+sel.value = (location.hash.slice(1) || Object.keys(M)[0]); sel.onchange = () => { location.hash = sel.value; status = {}; build(); loadStatus(); };
+document.getElementById('onlyDone').onchange = paint;
+function state(id, vol) {
+  const s = status[id]; if (!s) return 0;
+  if (s[0]) return 1;
+  return Math.min(1, (s[1] || 0) / vol);
+}
+function build() {
+  meshes.forEach(m => scene.remove(m)); meshes = []; code = sel.value;
+  const els = M[code].elements; let mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9];
+  els.forEach(e => {
+    const [id, g, sub, type, zone, vol, x0, y0, z0, x1, y1, z1] = e;
+    const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ transparent: true }));
+    m.scale.set(Math.max(x1 - x0, .02), Math.max(y1 - y0, .02), Math.max(z1 - z0, .02));
+    m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); m.userData = e;
+    m.add(new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0x555555, transparent: true, opacity: .35 })));
+    scene.add(m); meshes.push(m);
+    [x0, y0, z0].forEach((v, i) => mn[i] = Math.min(mn[i], v)); [x1, y1, z1].forEach((v, i) => mx[i] = Math.max(mx[i], v));
+  });
+  const c = new THREE.Vector3((mn[0] + mx[0]) / 2, (mn[1] + mx[1]) / 2, (mn[2] + mx[2]) / 2);
+  const r = Math.hypot(mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]);
+  ctl.target.copy(c); cam.position.set(c.x - r * .6, c.y - r * .9, c.z + r * .6); ctl.update();
+  paint();
+}
+function paint() {
+  const only = document.getElementById('onlyDone').checked, sum = {};
+  let tv = 0, dv = 0;
+  meshes.forEach(m => {
+    const [id, g, sub, type, zone, vol] = m.userData, f = state(id, vol);
+    m.material.color.set(f >= 1 ? 0x2ecc71 : f > 0 ? 0x5dade2 : 0xd5d8dc);
+    m.material.opacity = g === 'Slab' ? .55 : .95; m.visible = !only || f > 0;
+    const k = g + '|' + sub; sum[k] = sum[k] || [0, 0, 0, 0]; sum[k][0]++; sum[k][1] += f >= 1; sum[k][2] += vol; sum[k][3] += vol * f;
+    tv += vol; dv += vol * f;
+  });
+  document.getElementById('kpi').textContent = 'ความก้าวหน้า ' + (tv ? (100 * dv / tv).toFixed(1) : 0) + '% (' + dv.toFixed(1) + ' / ' + tv.toFixed(1) + ' ม³)';
+  const rows = Object.entries(sum).sort((a, b) => GROUP_ORDER.indexOf(a[0].split('|')[0]) - GROUP_ORDER.indexOf(b[0].split('|')[0]));
+  document.getElementById('tbl').innerHTML = '<tr><td><b>งาน</b></td><td class="n"><b>ชิ้น</b></td><td class="n"><b>%</b></td></tr>' +
+    rows.map(([k, v]) => `<tr><td>${k.split('|')[1]}</td><td class="n">${v[1]}/${v[0]}</td><td class="n">${(100 * v[3] / v[2]).toFixed(0)}</td></tr>`).join('') +
+    (M[code].scope ? `<tr><td colspan="3" style="color:#b00">${M[code].scope}</td></tr>` : '');
+}
+const ray = new THREE.Raycaster(), mp = new THREE.Vector2();
+ren.domElement.addEventListener('click', ev => {
+  mp.set(ev.clientX / innerWidth * 2 - 1, -ev.clientY / innerHeight * 2 + 1); ray.setFromCamera(mp, cam);
+  const hit = ray.intersectObjects(meshes.filter(m => m.visible), false)[0], box = document.getElementById('info');
+  if (!hit) { box.style.display = 'none'; return; }
+  const [id, g, sub, type, zone, vol] = hit.object.userData, s = status[id];
+  box.style.display = 'block';
+  box.textContent = `${id}\n${sub} (${type})\nโซน ${zone}\nปริมาณ ${vol.toFixed(2)} ม³\n` +
+    (s && s[0] ? 'เสร็จ ' + s[0] : s ? 'เทแล้ว ' + (s[1] || 0) + ' ม³' : 'ยังไม่ทำ');
+});
+function loadStatus() {
+  const want = sel.value, sc = document.createElement('script'); sc.src = 'status_' + want + '.js?t=' + Date.now();
+  window.SUB_STATUS = null; window.SUB_STATUS_TIME = '';
+  sc.onload = () => { if (want !== sel.value) return sc.remove(); status = window.SUB_STATUS || {}; document.getElementById('upd').textContent = window.SUB_STATUS_TIME ? 'อัปเดต ' + window.SUB_STATUS_TIME : ''; paint(); sc.remove(); };
+  sc.onerror = () => sc.remove(); document.body.appendChild(sc);
+}
+addEventListener('resize', () => { cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); ren.setSize(innerWidth, innerHeight); });
+ren.setSize(innerWidth, innerHeight); build(); loadStatus(); setInterval(loadStatus, 30000);
+(function loop() { requestAnimationFrame(loop); ren.render(scene, cam); })();
+</script>
+</body>
+</html>
