@@ -5,42 +5,58 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Substation progress 3D</title>
 <style>
-  html, body { margin: 0; height: 100%; font-family: Tahoma, sans-serif; background: #f4f6f8; }
-  #bar { position: absolute; top: 0; left: 0; right: 0; padding: 8px 12px; background: #1f3b57; color: #fff; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; z-index: 2; }
-  #bar select, #bar button { font: inherit; padding: 3px 6px; }
-  #kpi { font-weight: bold; }
-  #side { position: absolute; top: 52px; right: 8px; width: 290px; max-height: calc(100% - 64px); overflow: auto; background: #fff; border-radius: 6px; box-shadow: 0 1px 4px #0003; padding: 10px; font-size: 13px; z-index: 2; }
-  #side table { width: 100%; border-collapse: collapse; }
-  #side td { padding: 2px 4px; border-bottom: 1px solid #eee; }
-  #side td.n { text-align: right; }
-  #info { margin-top: 10px; padding: 8px; background: #fffbe6; border: 1px solid #f0e0a0; border-radius: 4px; display: none; white-space: pre-line; }
-  .sw { display: inline-block; width: 10px; height: 10px; margin-right: 4px; border: 1px solid #0003; }
-  #c { position: absolute; inset: 0; }
+  :root { --bg:#eef1f5; --panel:#fff; --ink:#1d2330; --mute:#667085; --line:#d9dee7; --accent:#0b6bcb; --done:#2e9d5b; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--ink); font:13px/1.4 "Segoe UI", Tahoma, "Leelawadee UI", sans-serif; overflow:hidden; }
+  #c { position:fixed; inset:0 0 0 320px; }
+  #panel { position:fixed; left:0; top:0; bottom:0; width:320px; background:var(--panel); border-right:1px solid var(--line); overflow-y:auto; padding:14px 14px 24px; }
+  h1 { font-size:16px; margin:0 0 2px; }
+  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--mute); margin:14px 0 6px; }
+  .small { font-size:11px; color:var(--mute); }
+  select { width:100%; font:inherit; padding:5px 6px; border:1px solid var(--line); border-radius:6px; }
+  .kpi { display:flex; justify-content:space-between; margin:6px 0 2px; font-weight:600; }
+  .bar { height:10px; border-radius:5px; background:#e4e7ec; overflow:hidden; }
+  .bar > i { display:block; height:100%; width:0; background:var(--done); }
+  label.chk { display:flex; gap:6px; align-items:center; padding:2px 0; cursor:pointer; }
+  #tbl { width:100%; border-collapse:collapse; font-size:12px; }
+  #tbl td { padding:3px 2px; border-bottom:1px solid #f0f2f5; }
+  #tbl td.n { text-align:right; white-space:nowrap; color:var(--mute); font-variant-numeric:tabular-nums; }
+  #tbl tr.g td { font-weight:600; color:var(--mute); padding-top:8px; border-bottom:1px solid var(--line); }
+  .sw { display:inline-block; width:12px; height:12px; border-radius:3px; vertical-align:-2px; margin-right:4px; border:1px solid #0002; }
+  #legend { position:fixed; left:332px; bottom:12px; background:rgba(255,255,255,.92); border:1px solid var(--line); border-radius:8px; padding:6px 10px; font-size:12px; }
+  #legend span { display:inline-flex; align-items:center; margin-right:10px; white-space:nowrap; }
+  #info { position:fixed; right:12px; top:12px; width:280px; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px 12px; box-shadow:0 4px 16px rgba(0,0,0,.08); display:none; white-space:pre-line; }
+  @media (max-width: 700px) {
+    #c { inset:0 0 auto 0; height:58vh; }
+    #panel { top:58vh; width:auto; right:0; border-right:0; border-top:1px solid var(--line); padding:10px 12px 24px; }
+    #legend { left:6px; right:6px; bottom:auto; top:calc(58vh - 34px); padding:3px 8px; font-size:11px; overflow-x:auto; white-space:nowrap; }
+    #info { left:6px; right:6px; top:6px; width:auto; }
+  }
 </style>
 </head>
 <body>
-<div id="bar">
-  <span>อาคาร</span>
-  <select id="bld"></select>
-  <span id="kpi"></span>
-  <label><input type="checkbox" id="onlyDone"> เฉพาะที่เสร็จ</label>
-  <label><input type="checkbox" id="showArc" checked> งานสถาปัตย์</label>
-  <label><input type="checkbox" id="showMep" checked> งานระบบ</label>
-  <span id="upd" style="opacity:.75"></span>
-</div>
-<div id="side">
-  <div><span class="sw" style="background:#2ecc71"></span>เสร็จแล้ว (✓)
-       <span class="sw" style="background:#5dade2;margin-left:8px"></span>บางส่วน
-       <span class="sw" style="background:#d5d8dc;margin-left:8px"></span>ยังไม่ทำ
-       <span class="sw" style="background:#eadcc0;margin-left:8px"></span>สถาปัตย์ยังไม่ทำ
-       <span class="sw" style="background:#c39bd3;margin-left:8px"></span>งานระบบยังไม่ทำ</div>
-  <table id="tbl"></table>
-  <div id="info"></div>
-</div>
 <div id="c"></div>
+<div id="panel">
+  <h1>สถานีไฟฟ้าย่อย Demco – 3D</h1>
+  <div class="small">LCBP3-C2 · สถานะจาก Excel ของแต่ละอาคาร<br><span id="upd"></span></div>
+  <h2>อาคาร</h2>
+  <select id="bld"></select>
+  <div class="kpi"><span>โครงสร้าง (ปริมาตร)</span><span id="kS"></span></div><div class="bar"><i id="bS"></i></div>
+  <div class="kpi"><span>สถาปัตย์ (ชิ้น)</span><span id="kA"></span></div><div class="bar"><i id="bA"></i></div>
+  <div class="kpi"><span>งานระบบ (ชิ้น)</span><span id="kM"></span></div><div class="bar"><i id="bM"></i></div>
+  <h2>แสดง</h2>
+  <label class="chk"><input type="checkbox" id="onlyDone"> เฉพาะที่เสร็จ</label>
+  <label class="chk"><input type="checkbox" id="showArc" checked> งานสถาปัตย์</label>
+  <label class="chk"><input type="checkbox" id="showMep" checked> งานระบบ</label>
+  <h2>รายการงาน</h2>
+  <table id="tbl"></table>
+  <p class="small">ลากนิ้ว/เมาส์ = หมุน · สองนิ้ว/คลิกขวา = เลื่อน · หนีบ/ล้อ = ซูม · แตะชิ้น = ดูข้อมูล</p>
+</div>
+<div id="legend"><span><i class="sw" style="background:#2ecc71"></i>เสร็จ</span><span><i class="sw" style="background:#5dade2"></i>บางส่วน</span><span><i class="sw" style="background:#d5d8dc"></i>โครงสร้าง</span><span><i class="sw" style="background:#eadcc0"></i>สถาปัตย์</span><span><i class="sw" style="background:#c39bd3"></i>งานระบบ</span></div>
+<div id="info"></div>
 <script src="three.min.js"></script>
 <script src="OrbitControls.js"></script>
-<script src="sub_model.js?v=1"></script>
+<script src="sub_model.js?v=9"></script>
 <script>
 // sub_model.js -> window.SUB_MODEL = {S7:{building, msl0, scope, elements:[[id, group, sub, type, zone, qty, x0,y0,z0,x1,y1,z1, unit, parts|0], ...]}, ...}  parts = [[x0,y0,z0,x1,y1,z1], ...] for walls cut by openings
 // unit: m3 (structure, default) | m2 | ea | m (architecture: group starts with 'Arc'; MEP: 'Mep')
@@ -48,7 +64,7 @@
 const M = window.SUB_MODEL, GROUP_ORDER = ['Footing', 'Column', 'Beam', 'Slab', 'Stair', 'CableEntry', 'ArcWall', 'ArcOpening', 'ArcFloor', 'ArcCeiling', 'ArcRoof', 'MepEE', 'MepAC', 'MepSN'];
 const UNIT = { m3: 'ม³', m2: 'ม²', ea: 'ชุด', m: 'ม.' }, isArc = g => g.startsWith('Arc'), isMep = g => g.startsWith('Mep');
 const scene = new THREE.Scene(); scene.background = new THREE.Color(0xf4f6f8);
-const cam = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 2000); cam.up.set(0, 0, 1);
+const cam = new THREE.PerspectiveCamera(45, 1, 0.1, 2000); cam.up.set(0, 0, 1);
 const ren = new THREE.WebGLRenderer({ antialias: true }); ren.setPixelRatio(devicePixelRatio);
 document.getElementById('c').appendChild(ren.domElement);
 const ctl = new THREE.OrbitControls(cam, ren.domElement);
@@ -84,6 +100,7 @@ function build() {
   ctl.target.copy(c); cam.position.set(c.x - r * .6, c.y - r * .9, c.z + r * .6); ctl.update();
   paint();
 }
+const GH = k => { const g = k.split('|')[0]; return isArc(g) ? 'งานสถาปัตย์' : isMep(g) ? 'งานระบบ' : 'งานโครงสร้าง'; };
 function paint() {
   const only = document.getElementById('onlyDone').checked, arc = document.getElementById('showArc').checked, mep = document.getElementById('showMep').checked, sum = {};
   let tv = 0, dv = 0, an = 0, ad = 0, mn_ = 0, md = 0;
@@ -95,17 +112,16 @@ function paint() {
     const k = g + '|' + sub; sum[k] = sum[k] || [0, 0, 0, 0]; sum[k][0]++; sum[k][1] += f >= 1; sum[k][2] += vol; sum[k][3] += vol * f;
     if (isArc(g)) { an++; ad += f; } else if (isMep(g)) { mn_++; md += f; } else { tv += vol; dv += vol * f; }
   });
-  document.getElementById('kpi').textContent = 'โครงสร้าง ' + (tv ? (100 * dv / tv).toFixed(1) : 0) + '% (' + dv.toFixed(1) + ' / ' + tv.toFixed(1) + ' ม³)' +
-    (an ? ' | สถาปัตย์ ' + (100 * ad / an).toFixed(1) + '% (ชิ้น)' : '') +
-    (mn_ ? ' | งานระบบ ' + (100 * md / mn_).toFixed(1) + '% (ชิ้น)' : '');
+  const kp = (k, d, t, txt) => { const p = t ? 100 * d / t : 0; document.getElementById('k' + k).textContent = t ? p.toFixed(1) + '% ' + txt : '-'; document.getElementById('b' + k).style.width = p + '%'; };
+  kp('S', dv, tv, '(' + dv.toFixed(1) + '/' + tv.toFixed(1) + ' ม³)'); kp('A', ad, an, ''); kp('M', md, mn_, '');
   const rows = Object.entries(sum).sort((a, b) => GROUP_ORDER.indexOf(a[0].split('|')[0]) - GROUP_ORDER.indexOf(b[0].split('|')[0]));
   document.getElementById('tbl').innerHTML = '<tr><td><b>งาน</b></td><td class="n"><b>ชิ้น</b></td><td class="n"><b>%</b></td></tr>' +
-    rows.map(([k, v]) => `<tr><td>${k.split('|')[1]}</td><td class="n">${v[1]}/${v[0]}</td><td class="n">${(100 * v[3] / v[2]).toFixed(0)}</td></tr>`).join('') +
+    rows.map(([k, v], i) => (i === 0 || GH(rows[i - 1][0]) !== GH(k) ? `<tr class="g"><td colspan="3">${GH(k)}</td></tr>` : '') + `<tr><td>${k.split('|')[1]}</td><td class="n">${v[1]}/${v[0]}</td><td class="n">${(100 * v[3] / v[2]).toFixed(0)}</td></tr>`).join('') +
     (M[code].scope ? `<tr><td colspan="3" style="color:#b00">${M[code].scope}</td></tr>` : '');
 }
 const ray = new THREE.Raycaster(), mp = new THREE.Vector2();
 ren.domElement.addEventListener('click', ev => {
-  mp.set(ev.clientX / innerWidth * 2 - 1, -ev.clientY / innerHeight * 2 + 1); ray.setFromCamera(mp, cam);
+  const rc = ren.domElement.getBoundingClientRect(); mp.set((ev.clientX - rc.left) / rc.width * 2 - 1, -(ev.clientY - rc.top) / rc.height * 2 + 1); ray.setFromCamera(mp, cam);
   const hit = ray.intersectObjects(meshes.filter(m => m.visible), false)[0], box = document.getElementById('info');
   if (!hit) { box.style.display = 'none'; return; }
   const [id, g, sub, type, zone, vol] = hit.object.userData, u = UNIT[hit.object.userData[12] || 'm3'], s = status[id];
@@ -119,8 +135,9 @@ function loadStatus() {
   sc.onload = () => { if (want !== sel.value) return sc.remove(); status = window.SUB_STATUS || {}; document.getElementById('upd').textContent = window.SUB_STATUS_TIME ? 'อัปเดต ' + window.SUB_STATUS_TIME : ''; paint(); sc.remove(); };
   sc.onerror = () => sc.remove(); document.body.appendChild(sc);
 }
-addEventListener('resize', () => { cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); ren.setSize(innerWidth, innerHeight); });
-ren.setSize(innerWidth, innerHeight); build(); loadStatus(); setInterval(loadStatus, 30000);
+const box_ = document.getElementById('c');
+function fit() { const w = box_.clientWidth, h = box_.clientHeight; cam.aspect = w / h; cam.updateProjectionMatrix(); ren.setSize(w, h); }
+addEventListener('resize', fit); fit(); build(); loadStatus(); setInterval(loadStatus, 30000);
 (function loop() { requestAnimationFrame(loop); ren.render(scene, cam); })();
 </script>
 </body>
