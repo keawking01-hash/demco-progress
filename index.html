@@ -45,7 +45,7 @@
 // sub_model.js -> window.SUB_MODEL = {S7:{building, msl0, scope, elements:[[id, group, sub, type, zone, qty, x0,y0,z0,x1,y1,z1, unit, parts|0], ...]}, ...}  parts = [[x0,y0,z0,x1,y1,z1], ...] for walls cut by openings
 // unit: m3 (structure, default) | m2 | ea | m (architecture: group starts with 'Arc'; MEP: 'Mep')
 // status_<code>.js -> window.SUB_STATUS = {id: [date, m3done], ...}  (written by each building's workbook macro PublishStatus)
-const M = window.SUB_MODEL, GROUP_ORDER = ['Footing', 'Column', 'Beam', 'Slab', 'Stair', 'CableEntry', 'ArcWall', 'ArcOpening', 'ArcFloor', 'ArcRoof', 'MepEE', 'MepAC', 'MepSN'];
+const M = window.SUB_MODEL, GROUP_ORDER = ['Footing', 'Column', 'Beam', 'Slab', 'Stair', 'CableEntry', 'ArcWall', 'ArcOpening', 'ArcFloor', 'ArcCeiling', 'ArcRoof', 'MepEE', 'MepAC', 'MepSN'];
 const UNIT = { m3: 'ม³', m2: 'ม²', ea: 'ชุด', m: 'ม.' }, isArc = g => g.startsWith('Arc'), isMep = g => g.startsWith('Mep');
 const scene = new THREE.Scene(); scene.background = new THREE.Color(0xf4f6f8);
 const cam = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 2000); cam.up.set(0, 0, 1);
