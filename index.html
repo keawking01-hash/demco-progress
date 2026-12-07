@@ -23,13 +23,13 @@
   #tbl td.n { text-align:right; white-space:nowrap; color:var(--mute); font-variant-numeric:tabular-nums; }
   #tbl tr.g td { font-weight:600; color:var(--mute); padding-top:8px; border-bottom:1px solid var(--line); }
   .sw { display:inline-block; width:12px; height:12px; border-radius:3px; vertical-align:-2px; margin-right:4px; border:1px solid #0002; }
-  #legend { position:fixed; left:332px; bottom:12px; background:rgba(255,255,255,.92); border:1px solid var(--line); border-radius:8px; padding:6px 10px; font-size:12px; }
+  #legend { position:fixed; left:332px; right:12px; bottom:12px; width:max-content; max-width:calc(100% - 350px); background:rgba(255,255,255,.92); border:1px solid var(--line); border-radius:8px; padding:6px 10px; font-size:12px; }
   #legend span { display:inline-flex; align-items:center; margin-right:10px; white-space:nowrap; }
   #info { position:fixed; right:12px; top:12px; width:280px; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px 12px; box-shadow:0 4px 16px rgba(0,0,0,.08); display:none; white-space:pre-line; }
   @media (max-width: 700px) {
     #c { inset:0 0 auto 0; height:58vh; }
     #panel { top:58vh; width:auto; right:0; border-right:0; border-top:1px solid var(--line); padding:10px 12px 24px; }
-    #legend { left:6px; right:6px; bottom:auto; top:calc(58vh - 34px); padding:3px 8px; font-size:11px; overflow-x:auto; white-space:nowrap; }
+    #legend { left:6px; right:6px; width:auto; max-width:none; bottom:auto; top:calc(58vh - 34px); padding:3px 8px; font-size:11px; overflow-x:auto; white-space:nowrap; }
     #info { left:6px; right:6px; top:6px; width:auto; }
   }
 </style>
@@ -48,15 +48,17 @@
   <label class="chk"><input type="checkbox" id="onlyDone"> เฉพาะที่เสร็จ</label>
   <label class="chk"><input type="checkbox" id="showArc" checked> งานสถาปัตย์</label>
   <label class="chk"><input type="checkbox" id="showMep" checked> งานระบบ</label>
+  <label class="chk"><input type="checkbox" id="g5" checked> สีตามระบบ แบบ G5 (โครงสร้างโปร่ง)</label>
   <h2>รายการงาน</h2>
   <table id="tbl"></table>
   <p class="small">ลากนิ้ว/เมาส์ = หมุน · สองนิ้ว/คลิกขวา = เลื่อน · หนีบ/ล้อ = ซูม · แตะชิ้น = ดูข้อมูล</p>
 </div>
-<div id="legend"><span><i class="sw" style="background:#2ecc71"></i>เสร็จ</span><span><i class="sw" style="background:#5dade2"></i>บางส่วน</span><span><i class="sw" style="background:#d5d8dc"></i>โครงสร้าง</span><span><i class="sw" style="background:#eadcc0"></i>สถาปัตย์</span><span><i class="sw" style="background:#c39bd3"></i>งานระบบ</span></div>
+<div id="legend"></div>
 <div id="info"></div>
 <script src="three.min.js"></script>
 <script src="OrbitControls.js"></script>
 <script src="sub_model.js?v=9"></script>
+<script src="sub_sys.js?v=10"></script>
 <script>
 // sub_model.js -> window.SUB_MODEL = {S7:{building, msl0, scope, elements:[[id, group, sub, type, zone, qty, x0,y0,z0,x1,y1,z1, unit, parts|0], ...]}, ...}  parts = [[x0,y0,z0,x1,y1,z1], ...] for walls cut by openings
 // unit: m3 (structure, default) | m2 | ea | m (architecture: group starts with 'Arc'; MEP: 'Mep')
@@ -75,7 +77,11 @@ let meshes = [], code = null, status = {};
 const sel = document.getElementById('bld');
 Object.keys(M).forEach(k => sel.add(new Option(M[k].building + ' (' + k + ')', k)));
 sel.value = (location.hash.slice(1) || Object.keys(M)[0]); sel.onchange = () => { location.hash = sel.value; status = {}; build(); loadStatus(); };
-document.getElementById('onlyDone').onchange = paint; document.getElementById('showArc').onchange = paint; document.getElementById('showMep').onchange = paint;
+['onlyDone', 'showArc', 'showMep', 'g5'].forEach(i => document.getElementById(i).onchange = paint);
+// sub_sys.js -> window.SUB_SYS = {MAT:{key:'#rrggbb'}, <code>:{id: key | [key, 'B,key,x0..z1;C,key,ax..bz,r;...']}} from the R10 Revit spec (same colours as Revit)
+const S = window.SUB_SYS, cyl = new THREE.CylinderGeometry(1, 1, 1, 16), Y = new THREE.Vector3(0, 1, 0);
+const LEG_PROG = [['#2ecc71', 'เสร็จ'], ['#5dade2', 'บางส่วน'], ['#d5d8dc', 'โครงสร้าง'], ['#eadcc0', 'สถาปัตย์'], ['#c39bd3', 'งานระบบ']];
+const LEG_G5 = [['#2ecc71', 'โครงสร้าง/สถาปัตย์ เสร็จ'], ['STR', 'โครงสร้าง (โปร่ง)'], ['AC_FCU', 'แอร์ FCU/CDU'], ['AC_FAN', 'พัดลมดูดอากาศ'], ['EE_LIGHT', 'ไฟแสงสว่าง'], ['EE_PANEL', 'ตู้ไฟ'], ['EE_TRAY', 'รางสายไฟ'], ['EE_TRAFO', 'หม้อแปลง'], ['EE_GND', 'สายดิน'], ['SN_CW', 'ประปา'], ['SN_D', 'ระบายน้ำ'], ['SN_TANK', 'ถัง/ปั๊ม'], ['#00ff66', 'ขอบเขียว = งานระบบเสร็จ']];
 function state(id, vol) {
   const s = status[id]; if (!s) return 0;
   if (s[0]) return 1;
@@ -85,14 +91,25 @@ function build() {
   meshes.forEach(m => scene.remove(m)); meshes = []; code = sel.value;
   const els = M[code].elements; let mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9];
   els.forEach(e => {
-    const mat = new THREE.MeshLambertMaterial({ transparent: true });
-    (e[13] || [e.slice(6, 12)]).forEach(([x0, y0, z0, x1, y1, z1], k) => {
-      const m = new THREE.Mesh(geo, mat);
-      m.scale.set(Math.max(x1 - x0, .02), Math.max(y1 - y0, .02), Math.max(z1 - z0, .02));
-      m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); m.userData = e; m.first = k === 0;
-      m.add(new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0x555555, transparent: true, opacity: .35 })));
+    const sy = S[code][e[0]], key = Array.isArray(sy) ? sy[0] : sy;
+    // MEP: R10 solids (cylinder pipes, fan disks, grilles) in G5 colours; others: element box/parts
+    const sol = Array.isArray(sy) ? sy[1].split(';').map(s => s.split(',')) : (e[13] || [e.slice(6, 12)]).map(b => ['B', key, ...b]);
+    sol.forEach((s, k) => {
+      const m = new THREE.Mesh(s[0] === 'C' ? cyl : geo, new THREE.MeshLambertMaterial({ transparent: true }));
+      const v = s.slice(2).map(Number);
+      if (s[0] === 'C') {
+        const a = new THREE.Vector3(v[0], v[1], v[2]), b = new THREE.Vector3(v[3], v[4], v[5]), d = b.clone().sub(a);
+        m.scale.set(v[6], Math.max(d.length(), .01), v[6]); m.position.copy(a).add(b).multiplyScalar(.5);
+        m.quaternion.setFromUnitVectors(Y, d.normalize());
+        v.splice(0, 7, ...[0, 1, 2].map(i => Math.min(a.getComponent(i), b.getComponent(i))), ...[0, 1, 2].map(i => Math.max(a.getComponent(i), b.getComponent(i))));
+      } else {
+        m.scale.set(Math.max(v[3] - v[0], .02), Math.max(v[4] - v[1], .02), Math.max(v[5] - v[2], .02));
+        m.position.set((v[0] + v[3]) / 2, (v[1] + v[4]) / 2, (v[2] + v[5]) / 2);
+        m.add(new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0x555555, transparent: true, opacity: .35 })));
+      }
+      m.userData = e; m.first = k === 0; m.sk = s[1];
       scene.add(m); meshes.push(m);
-      [x0, y0, z0].forEach((v, i) => mn[i] = Math.min(mn[i], v)); [x1, y1, z1].forEach((v, i) => mx[i] = Math.max(mx[i], v));
+      [v[0], v[1], v[2]].forEach((x, i) => mn[i] = Math.min(mn[i], x)); [v[3], v[4], v[5]].forEach((x, i) => mx[i] = Math.max(mx[i], x));
     });
   });
   const c = new THREE.Vector3((mn[0] + mx[0]) / 2, (mn[1] + mx[1]) / 2, (mn[2] + mx[2]) / 2);
@@ -102,12 +119,24 @@ function build() {
 }
 const GH = k => { const g = k.split('|')[0]; return isArc(g) ? 'งานสถาปัตย์' : isMep(g) ? 'งานระบบ' : 'งานโครงสร้าง'; };
 function paint() {
-  const only = document.getElementById('onlyDone').checked, arc = document.getElementById('showArc').checked, mep = document.getElementById('showMep').checked, sum = {};
+  const only = document.getElementById('onlyDone').checked, arc = document.getElementById('showArc').checked, mep = document.getElementById('showMep').checked, g5 = document.getElementById('g5').checked, sum = {};
+  document.getElementById('legend').innerHTML = (g5 ? LEG_G5 : LEG_PROG).map(([c, t]) => `<span><i class="sw" style="background:${S.MAT[c] || c}"></i>${t}</span>`).join('');
   let tv = 0, dv = 0, an = 0, ad = 0, mn_ = 0, md = 0;
   meshes.forEach(m => {
     const [id, g, sub, type, zone, vol] = m.userData, f = state(id, vol);
-    m.material.color.set(f >= 1 ? 0x2ecc71 : f > 0 ? 0x5dade2 : isArc(g) ? 0xeadcc0 : isMep(g) ? 0xc39bd3 : 0xd5d8dc);
-    m.material.opacity = g === 'Slab' ? .55 : g === 'ArcOpening' ? .45 : .95; m.visible = (!only || f > 0) && (arc || !isArc(g)) && (mep || !isMep(g));
+    const ln = m.children[0];
+    if (g5 && isMep(g)) {
+      m.material.color.set(S.MAT[m.sk]); m.material.opacity = 1;
+      if (ln) { ln.material.color.set(f >= 1 ? 0x00ff66 : 0x333333); ln.material.opacity = f >= 1 ? 1 : .35; }
+    } else if (g5) {  // G5 view 2: structure/arch 75% transparent, progress still green/blue
+      m.material.color.set(f >= 1 ? 0x2ecc71 : f > 0 ? 0x5dade2 : S.MAT[m.sk]); m.material.opacity = f > 0 ? .5 : .25;
+      if (ln) { ln.material.color.set(0x555555); ln.material.opacity = .15; }
+    } else {
+      m.material.color.set(f >= 1 ? 0x2ecc71 : f > 0 ? 0x5dade2 : isArc(g) ? 0xeadcc0 : isMep(g) ? 0xc39bd3 : 0xd5d8dc);
+      m.material.opacity = g === 'Slab' ? .55 : g === 'ArcOpening' ? .45 : .95;
+      if (ln) { ln.material.color.set(0x555555); ln.material.opacity = .35; }
+    }
+    m.material.depthWrite = m.material.opacity > .9; m.visible = (!only || f > 0) && (arc || !isArc(g)) && (mep || !isMep(g));
     if (!m.first) return;
     const k = g + '|' + sub; sum[k] = sum[k] || [0, 0, 0, 0]; sum[k][0]++; sum[k][1] += f >= 1; sum[k][2] += vol; sum[k][3] += vol * f;
     if (isArc(g)) { an++; ad += f; } else if (isMep(g)) { mn_++; md += f; } else { tv += vol; dv += vol * f; }
