@@ -69,6 +69,10 @@
   .ms { position:absolute; top:7px; width:11px; height:11px; transform:translateX(-50%) rotate(45deg); background:#c00000; }
   .tline { position:absolute; top:0; bottom:0; width:2px; background:var(--today); z-index:1; pointer-events:none; }
   .mline { position:absolute; top:0; bottom:0; width:1px; background:#f0f2f5; pointer-events:none; }
+  /* weekly quantity */
+  .wq td.wkc { text-align:right; min-width:58px; } .wq td.wkc.z { color:#c0c6d0; } .wq th.wkc { text-align:right; }
+  .wq tr.tot td { font-weight:700; border-top:1px solid var(--line); } .wq td.cur { background:#eaf6ee; }
+  .wlog summary { cursor:pointer; padding:5px 0; font-weight:600; } .wlog ul { margin:2px 0 8px 18px; padding:0; columns:2 260px; } .wlog li { font-size:12px; }
   #err { display:none; padding:40px; text-align:center; font-size:15px; }
   @media (max-width:700px) {
     header { position:static; padding:8px 10px; } .pick { flex-wrap:nowrap; overflow-x:auto; width:100%; } .pick .btn { padding:5px 9px; } main { padding:10px 8px 30px; gap:10px; }
@@ -78,6 +82,7 @@
   }
 </style>
 <script src="plan_data.js"></script>
+<script src="demco_weekly.js?v=1"></script>
 </head>
 <body>
 <header>
@@ -89,6 +94,14 @@
 <div id="err">ยังไม่มีข้อมูลแผนงาน (plan_data.js) – กด Publish online จากไฟล์ Demco Substations Plan ใน Excel</div>
 <main id="main">
   <section class="kpis" id="kpis"></section>
+
+  <section class="card" id="wqCard">
+    <h2>ความก้าวหน้ารายสัปดาห์ <small>ปริมาตรคอนกรีตโครงสร้าง (ม³) ที่เสร็จในแต่ละสัปดาห์ · ตัดรอบวันเสาร์ · จาก Excel รายอาคาร</small></h2>
+    <section class="kpis" id="wqK"></section>
+    <div class="tscroll" style="margin-top:10px"><table class="wq" id="wqT"></table></div>
+    <div class="wlog" id="wqL"></div>
+    <p class="note" id="wqN"></p>
+  </section>
 
   <section class="card">
     <h2>สรุปรายอาคาร <small>แผน = ถ่วงน้ำหนักตามจำนวนวันของแต่ละงาน · คลิกแถวเพื่อเลือกอาคาร</small></h2>
@@ -171,7 +184,7 @@
   function render() {
     [].forEach.call(pk.children, function (b) { b.classList.toggle('on', b.dataset.c === cur); });
     el('to3d').href = (location.protocol === 'file:' ? 'index.html' : './') + (MAIN.indexOf(cur) >= 0 ? '#' + cur : '');
-    kpis(); btable(); scurve(); weekly(); gantt();
+    kpis(); wq(); btable(); scurve(); weekly(); gantt();
   }
 
   // ---------- KPIs ----------
@@ -245,6 +258,40 @@
       ? lines.map(function (c) { return '<span><i class="sw" style="background:' + (c === 'ALL' ? '#1d2330' : COL[c]) + '"></i>' + (LABEL[c] || c) + '</span>'; }).join('') + '<span>เส้นประ = แผนรายอาคาร · เส้นทึบดำ = แผนเฉลี่ย · จุด = จริง</span>'
       : '<span><i class="sw" style="background:' + COL[cur] + '"></i>แผน (เส้น) · จริง (จุด)</span>';
     el('scL').innerHTML = lg + '<span><i class="sw" style="background:#dc2626;width:3px"></i>วันนี้</span>';
+  }
+
+
+  // ---------- weekly quantity (Saturday cut-off) ----------
+  function wq() {
+    var iso = function (d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); };
+    var Q = window.DEMCO_WEEKLY; if (!Q) { el('wqCard').style.display = 'none'; return; }
+    var cs = codesOf(cur).filter(function (c) { return Q.b[c]; }), last = Q.lastCut, f1 = function (v) { return v ? v.toFixed(1) : '–'; };
+    var rows = [], weeks = {};
+    cs.forEach(function (c) {
+      var g = Q.b[c].groups;
+      if (cur === 'ALL') { var t = 0, w = {}; g.forEach(function (x) { t += x[2]; for (var k in x[3]) w[k] = (w[k] || 0) + x[3][k]; }); rows.push([LABEL[c] || c, t, w]); }
+      else g.forEach(function (x) { rows.push([x[0], x[2], x[3]]); });
+    });
+    rows.forEach(function (r) { for (var k in r[2]) weeks[k] = 1; });
+    var wl = Object.keys(weeks).sort(); var curW = wl.filter(function (k) { return k > last; });
+    var tot = rows.reduce(function (s, r) { return s + r[1]; }, 0), sum = function (fn) { return rows.reduce(function (s, r) { var v = 0; for (var k in r[2]) if (fn(k)) v += r[2][k]; return s + v; }, 0); };
+    var atCut = sum(function (k) { return k <= last; }), now = sum(function () { return true; }), prevCut = iso(new Date(D(last).getTime() - 7 * DAY));
+    var wkInc = sum(function (k) { return k > prevCut && k <= last; });
+    var P2 = function (v) { return tot ? (v / tot * 100).toFixed(1) + '%' : '–'; };
+    el('wqK').innerHTML = [['ณ ตัดรอบเสาร์ ' + ds(D(last)), P2(atCut), f1(atCut) + ' / ' + f1(tot) + ' ม³'], ['เพิ่มในสัปดาห์ที่ตัดรอบ', '+' + P2(wkInc), '+' + wkInc.toFixed(1) + ' ม³ (' + ds(new Date(D(prevCut).getTime() + DAY)) + ' – ' + ds(D(last)) + ')'],
+      ['ปัจจุบัน (หลังตัดรอบ)', P2(now), now > atCut ? '+' + f1(now - atCut) + ' ม³ หลังตัดรอบ' : 'ยังไม่มีงานเสร็จเพิ่มหลังตัดรอบ']]
+      .map(function (a) { return '<div class="card kpi"><div class="lab">' + a[0] + '</div><div class="big">' + a[1] + '</div><div class="val">' + a[2] + '</div></div>'; }).join('');
+    var lab = function (k) { return k ? 'เสาร์<br>' + ds(D(k)) : 'ไม่ระบุวัน'; };
+    var h = '<tr><th>' + (cur === 'ALL' ? 'อาคาร' : 'งาน') + '</th><th class="n">ทั้งหมด ม³</th>' + wl.map(function (k) { return '<th class="wkc">' + lab(k) + '</th>'; }).join('') + '<th class="n">เสร็จ %</th></tr>';
+    rows.forEach(function (r) { var d = 0; for (var k in r[2]) d += r[2][k];
+      h += '<tr><td>' + esc(r[0]) + '</td><td class="n">' + f1(r[1]) + '</td>' + wl.map(function (k) { var v = r[2][k] || 0; return '<td class="wkc' + (v ? '' : ' z') + (k > last ? ' cur' : '') + '">' + f1(v) + '</td>'; }).join('') + '<td class="n">' + (r[1] ? (d / r[1] * 100).toFixed(0) + '%' : '–') + '</td></tr>'; });
+    h += '<tr class="tot"><td>รวม</td><td class="n">' + f1(tot) + '</td>' + wl.map(function (k) { var v = rows.reduce(function (s, r) { return s + (r[2][k] || 0); }, 0); return '<td class="wkc">' + f1(v) + '</td>'; }).join('') + '<td class="n">' + P2(now) + '</td></tr>';
+    el('wqT').innerHTML = h;
+    var byW = {}; cs.forEach(function (c) { Q.b[c].items.forEach(function (it) { var k = it[3] ? iso(new Date(D(it[3]).getTime() + ((6 - D(it[3]).getDay()) % 7) * DAY)) : ''; (byW[k] = byW[k] || []).push(it); }); });
+    el('wqL').innerHTML = '<h2 style="margin-top:12px">รายการที่เสร็จ (log) <small>คลิกสัปดาห์เพื่อดูชิ้นงาน</small></h2>' + Object.keys(byW).sort().reverse().map(function (k) {
+      var its = byW[k], g = {}; its.forEach(function (it) { var q = g[it[1]] = g[it[1]] || [0, 0]; q[0]++; q[1] += it[2]; });
+      return '<details><summary>' + (k ? 'สัปดาห์ตัดรอบเสาร์ ' + ds(D(k)) : 'ไม่ระบุวัน') + ' · ' + its.length + ' ชิ้น</summary><ul>' + Object.keys(g).map(function (s) { return '<li>' + esc(s) + ' – ' + g[s][0] + ' ชิ้น ' + g[s][1].toFixed(2) + ' ม³</li>'; }).join('') + '</ul></details>'; }).join('');
+    el('wqN').textContent = 'อัปเดต ' + Q.updated + ' · นับเฉพาะงานโครงสร้าง (ฐานราก ตอม่อ/เสา คาน พื้น บันได cable entry) ตามปริมาตร · วันที่ = วันที่เสร็จที่ติ๊กใน Excel';
   }
 
   // ---------- weekly ----------
