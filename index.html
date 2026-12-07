@@ -37,7 +37,7 @@
 <body>
 <div id="c"></div>
 <div id="panel">
-  <h1>สถานีไฟฟ้าย่อย Demco – 3D</h1>
+  <h1>สถานีไฟฟ้าย่อย Demco – 3D <a href="progress.html" onclick="this.href='progress.html'+location.hash" style="float:right;font-size:12px;font-weight:600;color:var(--accent)">แผนงาน ›</a></h1>
   <div class="small">LCBP3-C2 · สถานะจาก Excel ของแต่ละอาคาร<br><span id="upd"></span></div>
   <h2>อาคาร</h2>
   <select id="bld"></select>
@@ -58,7 +58,7 @@
 <script src="three.min.js"></script>
 <script src="OrbitControls.js"></script>
 <script src="sub_model.js?v=9"></script>
-<script src="sub_sys.js?v=10"></script>
+<script src="sub_sys.js?v=11"></script>
 <script>
 // sub_model.js -> window.SUB_MODEL = {S7:{building, msl0, scope, elements:[[id, group, sub, type, zone, qty, x0,y0,z0,x1,y1,z1, unit, parts|0], ...]}, ...}  parts = [[x0,y0,z0,x1,y1,z1], ...] for walls cut by openings
 // unit: m3 (structure, default) | m2 | ea | m (architecture: group starts with 'Arc'; MEP: 'Mep')
@@ -81,7 +81,7 @@ sel.value = (location.hash.slice(1) || Object.keys(M)[0]); sel.onchange = () => 
 // sub_sys.js -> window.SUB_SYS = {MAT:{key:'#rrggbb'}, <code>:{id: key | [key, 'B,key,x0..z1;C,key,ax..bz,r;...']}} from the R10 Revit spec (same colours as Revit)
 const S = window.SUB_SYS, cyl = new THREE.CylinderGeometry(1, 1, 1, 16), Y = new THREE.Vector3(0, 1, 0);
 const LEG_PROG = [['#2ecc71', 'เสร็จ'], ['#5dade2', 'บางส่วน'], ['#d5d8dc', 'โครงสร้าง'], ['#eadcc0', 'สถาปัตย์'], ['#c39bd3', 'งานระบบ']];
-const LEG_G5 = [['#2ecc71', 'โครงสร้าง/สถาปัตย์ เสร็จ'], ['STR', 'โครงสร้าง (โปร่ง)'], ['AC_FCU', 'แอร์ FCU/CDU'], ['AC_FAN', 'พัดลมดูดอากาศ'], ['EE_LIGHT', 'ไฟแสงสว่าง'], ['EE_PANEL', 'ตู้ไฟ'], ['EE_TRAY', 'รางสายไฟ'], ['EE_TRAFO', 'หม้อแปลง'], ['EE_GND', 'สายดิน'], ['SN_CW', 'ประปา'], ['SN_D', 'ระบายน้ำ'], ['SN_TANK', 'ถัง/ปั๊ม'], ['#00ff66', 'ขอบเขียว = งานระบบเสร็จ']];
+const LEG_G5 = [['#2ecc71', 'โครงสร้าง/สถาปัตย์ เสร็จ'], ['STR', 'โครงสร้าง (โปร่ง)'], ['AC_FCU', 'แอร์ FCU/CDU'], ['AC_FAN', 'พัดลมดูดอากาศ'], ['EE_LIGHT', 'ไฟแสงสว่าง'], ['EE_PANEL', 'ตู้ไฟ'], ['EE_TRAY', 'รางสายไฟ'], ['EE_TRAFO', 'หม้อแปลง'], ['EE_GND', 'สายดิน'], ['SN_CW', 'ประปา'], ['SN_D', 'ระบายน้ำ'], ['SN_TANK', 'ถัง/ปั๊ม'], ['DOOR_STEEL', 'ประตู'], ['GLASS', 'หน้าต่าง'], ['CHECKER', 'ฝาเหล็ก cable entry'], ['PVC', 'ท่อ duct bank'], ['#00ff66', 'ขอบเขียว = งานระบบเสร็จ']];
 function state(id, vol) {
   const s = status[id]; if (!s) return 0;
   if (s[0]) return 1;
@@ -90,7 +90,8 @@ function state(id, vol) {
 function build() {
   meshes.forEach(m => scene.remove(m)); meshes = []; code = sel.value;
   const els = M[code].elements; let mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9];
-  els.forEach(e => {
+  // cable-entry details (checker plates, ladders, duct banks, lean concrete): visual only, not progress items
+  els.concat((S.DET[code] || []).map(([id, sub, sol]) => { const e = [id, 'Detail', sub, '', 'CE', 0]; S[code][id] = ['DET', sol]; return e; })).forEach(e => {
     const sy = S[code][e[0]], key = Array.isArray(sy) ? sy[0] : sy;
     // MEP: R10 solids (cylinder pipes, fan disks, grilles) in G5 colours; others: element box/parts
     const sol = Array.isArray(sy) ? sy[1].split(';').map(s => s.split(',')) : (e[13] || [e.slice(6, 12)]).map(b => ['B', key, ...b]);
@@ -124,12 +125,15 @@ function paint() {
   let tv = 0, dv = 0, an = 0, ad = 0, mn_ = 0, md = 0;
   meshes.forEach(m => {
     const [id, g, sub, type, zone, vol] = m.userData, f = state(id, vol);
-    const ln = m.children[0];
-    if (g5 && isMep(g)) {
+    const ln = m.children[0], tr = (S.TR[m.sk] || 0) / 100;
+    if (g === 'Detail' || (g5 && g === 'ArcOpening')) {  // real colours (glass/duct-bank concrete see-through)
+      m.material.color.set(g === 'ArcOpening' && f >= 1 && m.sk === 'FRAME' ? 0x2ecc71 : S.MAT[m.sk]); m.material.opacity = 1 - tr;
+      if (ln) { ln.material.color.set(0x333333); ln.material.opacity = .3; }
+    } else if (g5 && isMep(g)) {
       m.material.color.set(S.MAT[m.sk]); m.material.opacity = 1;
       if (ln) { ln.material.color.set(f >= 1 ? 0x00ff66 : 0x333333); ln.material.opacity = f >= 1 ? 1 : .35; }
-    } else if (g5) {  // G5 view 2: structure/arch 75% transparent, progress still green/blue
-      m.material.color.set(f >= 1 ? 0x2ecc71 : f > 0 ? 0x5dade2 : S.MAT[m.sk]); m.material.opacity = f > 0 ? .5 : .25;
+    } else if (g5) {  // G5 view 2: structure 50% / arch 70% transparent (same as Revit R11 view 2), progress still green/blue
+      m.material.color.set(f >= 1 ? 0x2ecc71 : f > 0 ? 0x5dade2 : S.MAT[m.sk]); m.material.opacity = isArc(g) ? (f > 0 ? .5 : .3) : (f > 0 ? .7 : .5);
       if (ln) { ln.material.color.set(0x555555); ln.material.opacity = .15; }
     } else {
       m.material.color.set(f >= 1 ? 0x2ecc71 : f > 0 ? 0x5dade2 : isArc(g) ? 0xeadcc0 : isMep(g) ? 0xc39bd3 : 0xd5d8dc);
@@ -137,7 +141,7 @@ function paint() {
       if (ln) { ln.material.color.set(0x555555); ln.material.opacity = .35; }
     }
     m.material.depthWrite = m.material.opacity > .9; m.visible = (!only || f > 0) && (arc || !isArc(g)) && (mep || !isMep(g));
-    if (!m.first) return;
+    if (!m.first || g === 'Detail') return;
     const k = g + '|' + sub; sum[k] = sum[k] || [0, 0, 0, 0]; sum[k][0]++; sum[k][1] += f >= 1; sum[k][2] += vol; sum[k][3] += vol * f;
     if (isArc(g)) { an++; ad += f; } else if (isMep(g)) { mn_++; md += f; } else { tv += vol; dv += vol * f; }
   });
