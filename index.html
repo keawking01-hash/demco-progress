@@ -82,8 +82,19 @@ sel.value = (location.hash.slice(1) || Object.keys(M)[0]); sel.onchange = () => 
 const S = window.SUB_SYS, cyl = new THREE.CylinderGeometry(1, 1, 1, 16), Y = new THREE.Vector3(0, 1, 0);
 const LEG_PROG = [['#2ecc71', 'เสร็จ'], ['#5dade2', 'บางส่วน'], ['#d5d8dc', 'โครงสร้าง'], ['#eadcc0', 'สถาปัตย์'], ['#c39bd3', 'งานระบบ']];
 const LEG_G5 = [['#2ecc71', 'โครงสร้าง/สถาปัตย์ เสร็จ'], ['STR', 'โครงสร้าง (โปร่ง)'], ['AC_FCU', 'แอร์ FCU/CDU'], ['AC_FAN', 'พัดลมดูดอากาศ'], ['EE_LIGHT', 'ไฟแสงสว่าง'], ['EE_PANEL', 'ตู้ไฟ'], ['EE_TRAY', 'รางสายไฟ'], ['EE_TRAFO', 'หม้อแปลง'], ['EE_GND', 'สายดิน'], ['SN_CW', 'ประปา'], ['SN_D', 'ระบายน้ำ'], ['SN_TANK', 'ถัง/ปั๊ม'], ['DOOR_STEEL', 'ประตู'], ['GLASS', 'หน้าต่าง'], ['CHECKER', 'ฝาเหล็ก cable entry'], ['PVC', 'ท่อ duct bank'], ['FIN_POLISH', 'ผิวบันได ขัดมัน'], ['FIN_TILE', 'ผิวบันได กระเบื้อง'], ['#00ff66', 'ขอบเขียว = งานระบบเสร็จ']];
+// web: approved ticks from LINE (bot ?f=prog&site=demco -> {id: [done, date, qty]}) on top of the Excel status until Excel pulls them
+const EXEC = 'https://script.google.com/macros/s/AKfycbxK6iPF0Zu040b7DzC9ZdmTgmilWA9uvXeviddAJfY9S5VsfNaGMlx8-ca_fUHaq7C9/exec';
+let web = {};
+function stat(id) {
+  const s = status[id], w = web[id];
+  if (s && s[0]) return s;
+  if (w && w[0] === 1) return [w[1], 0];
+  const q = Math.max(s ? s[1] || 0 : 0, w ? w[2] || 0 : 0);
+  return q > 0 ? ['', q] : null;
+}
+function loadWeb() { fetch(EXEC + '?f=prog&site=demco').then(r => r.json()).then(j => { if (j && !j.error) { web = j; paint(); } }).catch(() => {}); }
 function state(id, vol) {
-  const s = status[id]; if (!s) return 0;
+  const s = stat(id); if (!s) return 0;
   if (s[0]) return 1;
   return Math.min(1, (s[1] || 0) / vol);
 }
@@ -157,7 +168,7 @@ ren.domElement.addEventListener('click', ev => {
   const rc = ren.domElement.getBoundingClientRect(); mp.set((ev.clientX - rc.left) / rc.width * 2 - 1, -(ev.clientY - rc.top) / rc.height * 2 + 1); ray.setFromCamera(mp, cam);
   const hit = ray.intersectObjects(meshes.filter(m => m.visible), false)[0], box = document.getElementById('info');
   if (!hit) { box.style.display = 'none'; return; }
-  const [id, g, sub, type, zone, vol] = hit.object.userData, u = UNIT[hit.object.userData[12] || 'm3'], s = status[id];
+  const [id, g, sub, type, zone, vol] = hit.object.userData, u = UNIT[hit.object.userData[12] || 'm3'], s = stat(id);
   box.style.display = 'block';
   box.textContent = `${id}\n${sub} (${type})\nโซน ${zone}\nปริมาณ ${vol.toFixed(2)} ${u}\n` +
     (s && s[0] ? 'เสร็จ ' + s[0] : s ? 'ทำแล้ว ' + (s[1] || 0) + ' ' + u : 'ยังไม่ทำ');
@@ -170,7 +181,7 @@ function loadStatus() {
 }
 const box_ = document.getElementById('c');
 function fit() { const w = box_.clientWidth, h = box_.clientHeight; cam.aspect = w / h; cam.updateProjectionMatrix(); ren.setSize(w, h); }
-addEventListener('resize', fit); fit(); build(); loadStatus(); setInterval(loadStatus, 30000);
+addEventListener('resize', fit); fit(); build(); loadStatus(); loadWeb(); setInterval(() => { loadStatus(); loadWeb(); }, 30000);
 (function loop() { requestAnimationFrame(loop); ren.render(scene, cam); })();
 </script>
 </body>
