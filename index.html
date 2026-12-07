@@ -57,8 +57,8 @@
 <div id="info"></div>
 <script src="three.min.js"></script>
 <script src="OrbitControls.js"></script>
-<script src="sub_model.js?v=9"></script>
-<script src="sub_sys.js?v=11"></script>
+<script src="sub_model.js?v=12"></script>
+<script src="sub_sys.js?v=12"></script>
 <script>
 // sub_model.js -> window.SUB_MODEL = {S7:{building, msl0, scope, elements:[[id, group, sub, type, zone, qty, x0,y0,z0,x1,y1,z1, unit, parts|0], ...]}, ...}  parts = [[x0,y0,z0,x1,y1,z1], ...] for walls cut by openings
 // unit: m3 (structure, default) | m2 | ea | m (architecture: group starts with 'Arc'; MEP: 'Mep')
@@ -81,7 +81,7 @@ sel.value = (location.hash.slice(1) || Object.keys(M)[0]); sel.onchange = () => 
 // sub_sys.js -> window.SUB_SYS = {MAT:{key:'#rrggbb'}, <code>:{id: key | [key, 'B,key,x0..z1;C,key,ax..bz,r;...']}} from the R10 Revit spec (same colours as Revit)
 const S = window.SUB_SYS, cyl = new THREE.CylinderGeometry(1, 1, 1, 16), Y = new THREE.Vector3(0, 1, 0);
 const LEG_PROG = [['#2ecc71', 'เสร็จ'], ['#5dade2', 'บางส่วน'], ['#d5d8dc', 'โครงสร้าง'], ['#eadcc0', 'สถาปัตย์'], ['#c39bd3', 'งานระบบ']];
-const LEG_G5 = [['#2ecc71', 'โครงสร้าง/สถาปัตย์ เสร็จ'], ['STR', 'โครงสร้าง (โปร่ง)'], ['AC_FCU', 'แอร์ FCU/CDU'], ['AC_FAN', 'พัดลมดูดอากาศ'], ['EE_LIGHT', 'ไฟแสงสว่าง'], ['EE_PANEL', 'ตู้ไฟ'], ['EE_TRAY', 'รางสายไฟ'], ['EE_TRAFO', 'หม้อแปลง'], ['EE_GND', 'สายดิน'], ['SN_CW', 'ประปา'], ['SN_D', 'ระบายน้ำ'], ['SN_TANK', 'ถัง/ปั๊ม'], ['DOOR_STEEL', 'ประตู'], ['GLASS', 'หน้าต่าง'], ['CHECKER', 'ฝาเหล็ก cable entry'], ['PVC', 'ท่อ duct bank'], ['#00ff66', 'ขอบเขียว = งานระบบเสร็จ']];
+const LEG_G5 = [['#2ecc71', 'โครงสร้าง/สถาปัตย์ เสร็จ'], ['STR', 'โครงสร้าง (โปร่ง)'], ['AC_FCU', 'แอร์ FCU/CDU'], ['AC_FAN', 'พัดลมดูดอากาศ'], ['EE_LIGHT', 'ไฟแสงสว่าง'], ['EE_PANEL', 'ตู้ไฟ'], ['EE_TRAY', 'รางสายไฟ'], ['EE_TRAFO', 'หม้อแปลง'], ['EE_GND', 'สายดิน'], ['SN_CW', 'ประปา'], ['SN_D', 'ระบายน้ำ'], ['SN_TANK', 'ถัง/ปั๊ม'], ['DOOR_STEEL', 'ประตู'], ['GLASS', 'หน้าต่าง'], ['CHECKER', 'ฝาเหล็ก cable entry'], ['PVC', 'ท่อ duct bank'], ['FIN_POLISH', 'ผิวบันได ขัดมัน'], ['FIN_TILE', 'ผิวบันได กระเบื้อง'], ['#00ff66', 'ขอบเขียว = งานระบบเสร็จ']];
 function state(id, vol) {
   const s = status[id]; if (!s) return 0;
   if (s[0]) return 1;
