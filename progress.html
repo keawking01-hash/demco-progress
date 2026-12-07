@@ -73,6 +73,10 @@
   .wq td.wkc { text-align:right; min-width:58px; } .wq td.wkc.z { color:#c0c6d0; } .wq th.wkc { text-align:right; }
   .wq tr.tot td { font-weight:700; border-top:1px solid var(--line); } .wq td.cur { background:#eaf6ee; }
   .wlog summary { cursor:pointer; padding:5px 0; font-weight:600; } .wlog ul { margin:2px 0 8px 18px; padding:0; columns:2 260px; } .wlog li { font-size:12px; }
+  .ph-day { margin:8px 0 4px; font-weight:600; } .ph-day small { color:var(--mute); font-weight:400; }
+  .ph-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:8px; }
+  .ph-grid a { display:block; text-decoration:none; color:inherit; border:1px solid var(--line); border-radius:8px; overflow:hidden; background:#f8f9fb; }
+  .ph-grid img { width:100%; aspect-ratio:4/3; object-fit:cover; display:block; } .ph-grid span { display:block; font-size:11px; padding:4px 6px; color:var(--mute); }
   #err { display:none; padding:40px; text-align:center; font-size:15px; }
   @media (max-width:700px) {
     header { position:static; padding:8px 10px; } .pick { flex-wrap:nowrap; overflow-x:auto; width:100%; } .pick .btn { padding:5px 9px; } main { padding:10px 8px 30px; gap:10px; }
@@ -83,6 +87,7 @@
 </style>
 <script src="plan_data.js"></script>
 <script src="demco_weekly.js?v=1"></script>
+<script src="demco_photos.js?v=1"></script>
 </head>
 <body>
 <header>
@@ -101,6 +106,11 @@
     <div class="tscroll" style="margin-top:10px"><table class="wq" id="wqT"></table></div>
     <div class="wlog" id="wqL"></div>
     <p class="note" id="wqN"></p>
+  </section>
+
+  <section class="card" id="phCard">
+    <h2>ภาพหน้างาน <small>เฉพาะรายงานรูปที่อนุมัติแล้ว (PDF อนุมัติจาก LINE OA) · คลิกรูปเพื่อดูภาพใหญ่</small></h2>
+    <div id="ph"></div>
   </section>
 
   <section class="card">
@@ -184,7 +194,7 @@
   function render() {
     [].forEach.call(pk.children, function (b) { b.classList.toggle('on', b.dataset.c === cur); });
     el('to3d').href = (location.protocol === 'file:' ? 'index.html' : './') + (MAIN.indexOf(cur) >= 0 ? '#' + cur : '');
-    kpis(); wq(); btable(); scurve(); weekly(); gantt();
+    kpis(); wq(); photos(); btable(); scurve(); weekly(); gantt();
   }
 
   // ---------- KPIs ----------
@@ -292,6 +302,17 @@
       var its = byW[k], g = {}; its.forEach(function (it) { var q = g[it[1]] = g[it[1]] || [0, 0]; q[0]++; q[1] += it[2]; });
       return '<details><summary>' + (k ? 'สัปดาห์ตัดรอบเสาร์ ' + ds(D(k)) : 'ไม่ระบุวัน') + ' · ' + its.length + ' ชิ้น</summary><ul>' + Object.keys(g).map(function (s) { return '<li>' + esc(s) + ' – ' + g[s][0] + ' ชิ้น ' + g[s][1].toFixed(2) + ' ม³</li>'; }).join('') + '</ul></details>'; }).join('');
     el('wqN').textContent = 'อัปเดต ' + Q.updated + ' · นับเฉพาะงานโครงสร้าง (ฐานราก ตอม่อ/เสา คาน พื้น บันได cable entry) ตามปริมาตร · วันที่ = วันที่เสร็จที่ติ๊กใน Excel';
+  }
+
+
+  // ---------- approved site photos ----------
+  function photos() {
+    var A = window.DEMCO_PHOTOS || [], cs = codesOf(cur), rows = A.filter(function (p) { return cs.indexOf(p[1]) >= 0; });
+    if (!rows.length) { el('ph').innerHTML = '<p class="note">ยังไม่มีรูปที่อนุมัติสำหรับ' + (cur === 'ALL' ? 'กลุ่มนี้' : 'อาคารนี้') + '</p>'; return; }
+    var g = {}; rows.forEach(function (p) { var k = p[0] + '|' + p[1]; (g[k] = g[k] || []).push(p); });
+    el('ph').innerHTML = Object.keys(g).sort().reverse().map(function (k) { var a = g[k], q = k.split('|');
+      return '<div class="ph-day">' + ds(D(q[0])) + ' · <span style="color:' + COL[q[1]] + '">' + (LABEL[q[1]] || q[1]) + '</span> <small>' + a.length + ' รูป</small></div><div class="ph-grid">' +
+        a.map(function (p) { return '<a href="' + p[4] + '.jpg" target="_blank" rel="noopener"><img loading="lazy" src="' + p[4] + '_t.jpg" alt="' + esc(p[3]) + '"><span>' + esc(p[2]) + ' ' + esc(p[3]) + '</span></a>'; }).join('') + '</div>'; }).join('');
   }
 
   // ---------- weekly ----------
