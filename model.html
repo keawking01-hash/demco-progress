@@ -65,9 +65,9 @@
 <script src="en.js?v=1"></script>
 <script src="three.min.js"></script>
 <script src="OrbitControls.js"></script>
-<script src="sub_model.js?v=19"></script>
-<script src="sub_sys.js?v=18"></script>
-<script src="real.js?v=3"></script>
+<script src="sub_model.js?v=20"></script>
+<script src="sub_sys.js?v=19"></script>
+<script src="real.js?v=4"></script>
 <script>
 // sub_model.js -> window.SUB_MODEL = {S7:{building, msl0, scope, elements:[[id, group, sub, type, zone, qty, x0,y0,z0,x1,y1,z1, unit, parts|0], ...]}, ...}  parts = [[x0,y0,z0,x1,y1,z1], ...] for walls cut by openings
 // element[14]: 1 = in the Revit model but not in the progress workbook yet (shown, not counted); 2 = counted in the workbook, no longer in the model (counted, not drawn)
@@ -96,6 +96,10 @@ addEventListener('hashchange', () => pickB(location.hash.slice(1)));
 const on = i => document.getElementById(i).checked, isReal = () => !!(S.LOOK || {})[code] && on('real');
 ['real', 'roof', 'gnd'].forEach(i => document.getElementById(i).onchange = () => { if (i === 'real') build(); else paint(); });
 let items = [];
+// solid 'I,key,n,x,y,z * n,i,j,k ...' (shared corners) -> 'M,key,9 numbers per triangle'
+const open3 = s => { if (s[0] !== 'I') return s; const n = +s[2], o = ['M', s[1]]; for (let i = 3 + 3 * n; i < s.length; i++) { const p = 3 + 3 * s[i]; o.push(s[p], s[p + 1], s[p + 2]); } return o; };
+// VIEW.join: one mesh per item and material, because thousands of small solids are too many draw calls
+const byKey = sol => { const g = {}; sol.forEach(s => (g[s[1]] = g[s[1]] || []).push(s)); return Object.values(g).map(merge); };
 const view = () => (S.VIEW || {})[code]; // camera, centre, shadow width and finish note per building; without it the values of S6 are used
 // sub_sys.js -> window.SUB_SYS = {MAT:{key:'#rrggbb'}, <code>:{id: key | [key, 'B,key,x0..z1;C,key,ax..bz,r;...']}} from the R10 Revit spec (same colours as Revit)
 const S = window.SUB_SYS, cyl = new THREE.CylinderGeometry(1, 1, 1, 16), Y = new THREE.Vector3(0, 1, 0);
@@ -124,10 +128,10 @@ function build() {
   els.concat((S.DET[code] || []).map(([id, sub, sol]) => { const e = [id, 'Detail', sub, '', 'CE', 0]; S[code][id] = ['DET', sol]; return e; })).forEach(e => {
     const sy = S[code][e[0]], key = Array.isArray(sy) ? sy[0] : sy;
     // MEP: R10 solids (cylinder pipes, fan disks, grilles) in G5 colours; others: element box/parts
-    const sol = Array.isArray(sy) ? sy[1].split(';').map(s => s.split(',')) : (e[13] || [e.slice(6, 12)]).map(b => ['B', key, ...b]);
+    const sol = Array.isArray(sy) ? sy[1].split(';').map(s => open3(s.split(','))) : (e[13] || [e.slice(6, 12)]).map(b => ['B', key, ...b]);
     if (sol[0][0] === '') return;
     if (isReal()) { items.push({ e, sol }); return; }
-    (isMep(e[1]) && sol.length > 12 && sol.every(s => s[1] === sol[0][1]) ? [merge(sol)] : sol).forEach((s, k) => {
+    ((view() || {}).join ? byKey(sol) : isMep(e[1]) && sol.length > 12 && sol.every(s => s[1] === sol[0][1]) ? [merge(sol)] : sol).forEach((s, k) => {
       const m = new THREE.Mesh(s[0] === 'C' ? cyl : s[0] === 'M' ? tri(s) : geo, new THREE.MeshLambertMaterial({ transparent: true }));
       const v = s.slice(2).map(Number);
       if (s[0] === 'C') {
@@ -172,7 +176,7 @@ const merge = sol => {
 const tri = s => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(s.slice(2).map(Number), 3)); g.computeVertexNormals(); return g; };
 // -EE-GG- = buried ground grid, only drawn when the ground is off
 // roof level parts that hide the rooms: roof slab, roof beams, ceilings and what is fixed to them
-const isRoof = e => e[8] >= 3.95 && e[1] !== 'ArcWall' && e[1] !== 'ArcOpening' && e[1] !== 'Column';
+const isRoof = e => (view() || {}).roof ? e[1] === 'ArcCeiling' || e[8] >= view().roof : e[8] >= 3.95 && e[1] !== 'ArcWall' && e[1] !== 'ArcOpening' && e[1] !== 'Column';
 const GH = k => { const g = k.split('|')[0]; return isArc(g) ? 'Architecture' : isMep(g) ? 'MEP' : 'Structure'; };
 function paint() {
   const only = document.getElementById('onlyDone').checked, arc = document.getElementById('showArc').checked, mep = document.getElementById('showMep').checked, g5 = document.getElementById('g5').checked, sum = {};

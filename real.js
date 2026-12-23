@@ -30,7 +30,7 @@ window.REAL = (function () {
     FIRE: [0, 1, '#b3151a', .3, .1], SN_FIX: [0, 1, '#f7f7f4', .12, 0], INOX: [speck('#c9cdcf', 800, .03, 14, .04), 1, 0, .25, .95], PUMP: [0, 1, '#2f5f8a', .4, .3], PIPE: [0, 1, '#a7adb0', .45, 0], SN_CW: [0, 1, '#6f94ad', .45, 0], PVC: [0, 1, '#d9a441', .5, 0], DB_CONC: [speck('#a9a7a1', 9000, .12, 40, .05), 2, 0, .95, 0],
     ALU: [0, 1, '#b4b9bc', .4, .6], CUBICLE: [cubicle, 0, 0, .5, .1], GRAVEL: [speck('#8e8a83', 30000, .5, 60, .06), 1, 0, 1, 0, { bump: .01 }], MESH: [mesh, .42, 0, .5, .3, { op: 1 }]
   };
-  let ren, out, accum, quad, ocam, scene, sun, sky, amb, env, mats, group = null, ground, dome, ranges = [], n = 0, key = '', rt = true;
+  let ren, out, accum, quad, ocam, scene, sun, sky, amb, env, mats, group = null, ground, dome, ranges = [], n = 0, key = '', rt = true, dist = 45;
   const N = 96, SUN = new T.Vector3(-.46, -.66, .72).normalize(), MID = [8, 6, 1.5], C = new T.Vector3(...MID);
   function skyTex(below, up = ['#5f94cc', '#93b9de', '#d6e3ec']) { // vertical gradient used for the visible sky and for reflections
     const c = document.createElement('canvas'); c.width = 8; c.height = 256; const g = c.getContext('2d'), q = g.createLinearGradient(0, 0, 0, 256);
@@ -44,6 +44,8 @@ window.REAL = (function () {
     const p = new T.PMREMGenerator(ren); env = p.fromScene(es, .02, .1, 100).texture; p.dispose(); scene.environment = env; scene.add(dome);
     const light = (i, s) => { const l = new T.DirectionalLight(0xffffff, i), c = l.shadow.camera; l.castShadow = true; l.shadow.mapSize.set(s, s); c.left = c.bottom = -19; c.right = c.top = 19; c.near = 20; c.far = 72; l.shadow.bias = -.00025; l.shadow.normalBias = .02; l.target.position.copy(C); scene.add(l, l.target); return l; };
     const ms = innerWidth < 700 ? 1024 : 2048; sun = light(2, ms); sun.color.set('#fff3e2'); sky = light(0, ms / 2); sky.color.set('#dbe8f6'); amb = new T.HemisphereLight('#dbe8f6', '#a9a496', 0); scene.add(amb);
+    // keys F_* (sub_sys.js) have no entry above: flat colour from SUB_SYS.MAT, shiny when the name is a metal
+    const MAT = window.SUB_SYS.MAT; for (const k in MAT) if (k.startsWith('F_') && !DEF[k]) { const me = /alu|chrome|copper|galv|steel|stain|tin|bronze|brass|gis/i.test(k); DEF[k] = [0, 1, MAT[k], me ? .38 : .55, me ? .6 : 0]; }
     mats = {};
     for (const k in DEF) {
       const [paint, , col, ro, me, x = {}] = DEF[k], m = new T.MeshStandardMaterial({ roughness: ro, metalness: me, shadowSide: T.DoubleSide, envMapIntensity: x.env || (me > .3 || ro < .3 ? .9 : .3) });
@@ -66,14 +68,15 @@ window.REAL = (function () {
   // view (SUB_SYS.VIEW[code]): mid = centre of the building, half = half width of the shadow area; without it the values of S6 are used
   function build(items, LOOK, ug, view) {
     C.set(...(view ? view.mid : MID)); ground.position.set(C.x, C.y, -.012);
-    [sun, sky].forEach(l => { const c = l.shadow.camera, h = view ? view.half : 19; l.target.position.copy(C); l.target.updateMatrixWorld(); c.left = c.bottom = -h; c.right = c.top = h; c.updateProjectionMatrix(); l.shadow.normalBias = view ? .06 : .02; });
+    const big = view && view.half > 25; dist = big ? 2 * view.half : 45; scene.fog.near = big ? 85 : 45; scene.fog.far = big ? 170 : 135; // the light must stand clear of a large building
+    [sun, sky].forEach(l => { const c = l.shadow.camera, h = view ? view.half : 19; c.near = big ? .4 * h : 20; c.far = big ? 3.6 * h : 72; l.target.position.copy(C); l.target.updateMatrixWorld(); c.left = c.bottom = -h; c.right = c.top = h; c.updateProjectionMatrix(); l.shadow.normalBias = view ? .06 : .02; });
     if (group) { scene.remove(group); group.traverse(o => o.geometry && o.geometry.dispose()); }
     group = new T.Group(); ranges = []; const B = {}, a = new T.Vector3(), b = new T.Vector3(), c = new T.Vector3(), nn = new T.Vector3(), m4 = new T.Matrix4(), q = new T.Quaternion(), Y = new T.Vector3(0, 1, 0), box = new T.BoxGeometry(1, 1, 1).toNonIndexed(), cyls = {};
     const cyl = r => cyls[r > .03 ? 20 : 8] = cyls[r > .03 ? 20 : 8] || new T.CylinderGeometry(1, 1, 1, r > .03 ? 20 : 8).toNonIndexed();
     items.forEach(({ e, sol }) => {
-      const L = LOOK[e[0]];
+      const L = LOOK[e[0]], all = LOOK['*'] || {}; // '*' = material of a system key in the whole building
       sol.forEach((s, i) => {
-        const k = Array.isArray(L) ? L[i] : L || s[1], d = DEF[k] || (k[0] === '#' ? DEF.FRAME : DEF.CONC), t = B[k] = B[k] || { p: [], n: [], u: [], r: [] }, v = s.slice(2).map(Number); let P, Nn = null, lo = null, hi = null;
+        const k = Array.isArray(L) ? L[i] : L || all[s[1]] || s[1], d = DEF[k] || (k[0] === '#' ? DEF.FRAME : DEF.CONC), t = B[k] = B[k] || { p: [], n: [], u: [], r: [] }, v = s.slice(2).map(Number); let P, Nn = null, lo = null, hi = null;
         if (s[0] === 'M') P = v;
         else {
           let g = box;
@@ -107,7 +110,7 @@ window.REAL = (function () {
   }
   // a look that starts with # is a plain colour (equipment parts)
   const matOf = k => mats[k] || (k[0] === '#' ? mats[k] = new T.MeshStandardMaterial({ color: new T.Color(k).convertSRGBToLinear(), roughness: .48, metalness: .1, shadowSide: T.DoubleSide, envMapIntensity: .35 }) : mats.CONC);
-  const place = (l, d) => l.position.copy(C).addScaledVector(d, 45);
+  const place = (l, d) => l.position.copy(C).addScaledVector(d, dist);
   // one frame; returns quickly once all light samples are gathered
   function frame(cam) {
     const s = ren.getDrawingBufferSize(new T.Vector2()), k = [...cam.matrixWorld.elements, ...cam.projectionMatrix.elements, s.x, s.y].map(x => x.toFixed(5)).join();
