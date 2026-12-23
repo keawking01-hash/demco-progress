@@ -46,6 +46,11 @@
   <div class="kpi"><span>Architecture (pieces)</span><span id="kA"></span></div><div class="bar"><i id="bA"></i></div>
   <div class="kpi"><span>MEP (pieces)</span><span id="kM"></span></div><div class="bar"><i id="bM"></i></div>
   <h2>Show</h2>
+  <div id="realOpt" hidden>
+    <label class="chk"><input type="checkbox" id="real" checked> Realistic view</label>
+    <label class="chk"><input type="checkbox" id="roof" checked> Roof and ceilings</label>
+    <label class="chk"><input type="checkbox" id="gnd" checked> Ground (untick to see underground)</label>
+  </div>
   <label class="chk"><input type="checkbox" id="onlyDone"> Done only</label>
   <label class="chk"><input type="checkbox" id="showArc" checked> Architecture</label>
   <label class="chk"><input type="checkbox" id="showMep" checked> MEP</label>
@@ -60,10 +65,12 @@
 <script src="en.js?v=1"></script>
 <script src="three.min.js"></script>
 <script src="OrbitControls.js"></script>
-<script src="sub_model.js?v=15"></script>
-<script src="sub_sys.js?v=14"></script>
+<script src="sub_model.js?v=16"></script>
+<script src="sub_sys.js?v=15"></script>
+<script src="real.js?v=1"></script>
 <script>
 // sub_model.js -> window.SUB_MODEL = {S7:{building, msl0, scope, elements:[[id, group, sub, type, zone, qty, x0,y0,z0,x1,y1,z1, unit, parts|0], ...]}, ...}  parts = [[x0,y0,z0,x1,y1,z1], ...] for walls cut by openings
+// element[14]: 1 = in the Revit model but not in the progress workbook yet (shown, not counted); 2 = counted in the workbook, no longer in the model (counted, not drawn)
 // unit: m3 (structure, default) | m2 | ea | m (architecture: group starts with 'Arc'; MEP: 'Mep')
 // status_<code>.js -> window.SUB_STATUS = {id: [date, m3done], ...}  (written by each building's workbook macro PublishStatus)
 const M = window.SUB_MODEL, GROUP_ORDER = ['Footing', 'Column', 'Beam', 'Slab', 'Stair', 'CableEntry', 'ArcWall', 'ArcOpening', 'ArcFloor', 'ArcCeiling', 'ArcRoof', 'MepEE', 'MepAC', 'MepSN'];
@@ -85,6 +92,10 @@ sel.value = M[location.hash.slice(1)] ? location.hash.slice(1) : Object.keys(M)[
 sel.onchange = () => { const c = sel.value; history.replaceState(null, '', '#' + c); if (window.self !== window.top) window.parent.location.hash = c; pickB(c); };
 addEventListener('hashchange', () => pickB(location.hash.slice(1)));
 ['onlyDone', 'showArc', 'showMep', 'g5'].forEach(i => document.getElementById(i).onchange = paint);
+// realistic view (real.js): offered for buildings that have a material list in SUB_SYS.LOOK
+const on = i => document.getElementById(i).checked, isReal = () => !!(S.LOOK || {})[code] && on('real');
+['real', 'roof', 'gnd'].forEach(i => document.getElementById(i).onchange = () => { if (i === 'real') build(); else paint(); });
+let items = [];
 // sub_sys.js -> window.SUB_SYS = {MAT:{key:'#rrggbb'}, <code>:{id: key | [key, 'B,key,x0..z1;C,key,ax..bz,r;...']}} from the R10 Revit spec (same colours as Revit)
 const S = window.SUB_SYS, cyl = new THREE.CylinderGeometry(1, 1, 1, 16), Y = new THREE.Vector3(0, 1, 0);
 const LEG_PROG = [['#2ecc71', 'Done'], ['#5dade2', 'Partly done'], ['#d5d8dc', 'Structure'], ['#eadcc0', 'Architecture'], ['#c39bd3', 'MEP']];
@@ -106,21 +117,26 @@ function state(id, vol) {
   return Math.min(1, (s[1] || 0) / vol);
 }
 function build() {
-  meshes.forEach(m => scene.remove(m)); meshes = []; code = sel.value;
+  meshes.forEach(m => scene.remove(m)); meshes = []; items = []; code = sel.value; document.getElementById('realOpt').hidden = !(S.LOOK || {})[code];
   const els = M[code].elements; let mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9];
   // cable-entry details (checker plates, ladders, duct banks, lean concrete): visual only, not progress items
   els.concat((S.DET[code] || []).map(([id, sub, sol]) => { const e = [id, 'Detail', sub, '', 'CE', 0]; S[code][id] = ['DET', sol]; return e; })).forEach(e => {
     const sy = S[code][e[0]], key = Array.isArray(sy) ? sy[0] : sy;
     // MEP: R10 solids (cylinder pipes, fan disks, grilles) in G5 colours; others: element box/parts
     const sol = Array.isArray(sy) ? sy[1].split(';').map(s => s.split(',')) : (e[13] || [e.slice(6, 12)]).map(b => ['B', key, ...b]);
+    if (sol[0][0] === '') return;
+    if (isReal()) { items.push({ e, sol }); return; }
     sol.forEach((s, k) => {
-      const m = new THREE.Mesh(s[0] === 'C' ? cyl : geo, new THREE.MeshLambertMaterial({ transparent: true }));
+      const m = new THREE.Mesh(s[0] === 'C' ? cyl : s[0] === 'M' ? tri(s) : geo, new THREE.MeshLambertMaterial({ transparent: true }));
       const v = s.slice(2).map(Number);
       if (s[0] === 'C') {
         const a = new THREE.Vector3(v[0], v[1], v[2]), b = new THREE.Vector3(v[3], v[4], v[5]), d = b.clone().sub(a);
         m.scale.set(v[6], Math.max(d.length(), .01), v[6]); m.position.copy(a).add(b).multiplyScalar(.5);
         m.quaternion.setFromUnitVectors(Y, d.normalize());
         v.splice(0, 7, ...[0, 1, 2].map(i => Math.min(a.getComponent(i), b.getComponent(i))), ...[0, 1, 2].map(i => Math.max(a.getComponent(i), b.getComponent(i))));
+      } else if (s[0] === 'M') {
+        m.add(new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), new THREE.LineBasicMaterial({ color: 0x555555, transparent: true, opacity: .35 })));
+        m.geometry.computeBoundingBox(); const q = m.geometry.boundingBox; v.splice(0, v.length, ...q.min.toArray(), ...q.max.toArray());
       } else {
         m.scale.set(Math.max(v[3] - v[0], .02), Math.max(v[4] - v[1], .02), Math.max(v[5] - v[2], .02));
         m.position.set((v[0] + v[3]) / 2, (v[1] + v[4]) / 2, (v[2] + v[5]) / 2);
@@ -128,20 +144,41 @@ function build() {
       }
       m.userData = e; m.first = k === 0; m.sk = s[1];
       scene.add(m); meshes.push(m);
+      if (e[2].startsWith('Pile ')) return; // 16 m piles would push the building into the distance
       [v[0], v[1], v[2]].forEach((x, i) => mn[i] = Math.min(mn[i], x)); [v[3], v[4], v[5]].forEach((x, i) => mx[i] = Math.max(mx[i], x));
     });
   });
+  if (isReal()) { // eye on the entrance corner, above-ground part in frame
+    const a = Math.max(1, 1.25 / cam.aspect); ctl.target.set(8, 5.6, 1.9); cam.position.set(8 - 14.5 * a, 5.6 - 18.5 * a, 1.9 + 6.2 * a); ctl.update(); return paint();
+  }
+  ctl.maxPolarAngle = Math.PI;
   const c = new THREE.Vector3((mn[0] + mx[0]) / 2, (mn[1] + mx[1]) / 2, (mn[2] + mx[2]) / 2);
   const r = Math.hypot(mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]) * Math.max(1, 1.2 / cam.aspect); // a narrow (phone) frame needs more distance to keep the full width in view
   ctl.target.copy(c); cam.position.set(c.x - r * .6, c.y - r * .9, c.z + r * .6); ctl.update();
   paint();
 }
+const tri = s => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(s.slice(2).map(Number), 3)); g.computeVertexNormals(); return g; };
+// -EE-GG- = buried ground grid, only drawn when the ground is off
+// roof level parts that hide the rooms: roof slab, roof beams, ceilings and what is fixed to them
+const isRoof = e => e[8] >= 3.95 && e[1] !== 'ArcWall' && e[1] !== 'ArcOpening' && e[1] !== 'Column';
 const GH = k => { const g = k.split('|')[0]; return isArc(g) ? 'Architecture' : isMep(g) ? 'MEP' : 'Structure'; };
 function paint() {
   const only = document.getElementById('onlyDone').checked, arc = document.getElementById('showArc').checked, mep = document.getElementById('showMep').checked, g5 = document.getElementById('g5').checked, sum = {};
-  document.getElementById('legend').innerHTML = (g5 ? LEG_G5 : LEG_PROG).map(([c, t]) => `<span><i class="sw" style="background:${S.MAT[c] || c}"></i>${t}</span>`).join('');
+  const show = (g, f) => (!only || f > 0) && (arc || !isArc(g)) && (mep || !isMep(g)), real = isReal();
+  if (real) {
+    if (!REAL.ready) REAL.init(ren);
+    const ug = !on('gnd'), roof = on('roof'), sig = [only, arc, mep, ug, roof, only ? JSON.stringify(status) + JSON.stringify(web) : ''].join('|');
+    if (items.sig !== sig) { items.sig = sig; REAL.build(items.filter(({ e }) => show(e[1], state(e[0], e[5])) && (roof || !isRoof(e)) && (ug || !e[0].includes('-EE-GG-'))), S.LOOK[code], ug); }
+    ctl.maxPolarAngle = ug ? Math.PI : Math.PI / 2 - .02;
+  }
+  document.getElementById('legend').innerHTML = real ? 'Black aluminium, laminated glass and floor types follow the contract. Paint, steel-door, louvre, epoxy and roof colours are assumed; cubicle fronts are illustrative.' : (g5 ? LEG_G5 : LEG_PROG).map(([c, t]) => `<span><i class="sw" style="background:${S.MAT[c] || c}"></i>${t}</span>`).join('');
   if (box_.style.bottom !== legB()) fit();
   let tv = 0, dv = 0, an = 0, ad = 0, mn_ = 0, md = 0;
+  M[code].elements.forEach(([id, g, sub, , , vol, , , , , , , , , extra]) => { // progress is counted from the element list, whatever is drawn
+    if (extra === 1) return;
+    const f = state(id, vol), k = g + '|' + sub; sum[k] = sum[k] || [0, 0, 0, 0]; sum[k][0]++; sum[k][1] += f >= 1; sum[k][2] += vol; sum[k][3] += vol * f;
+    if (isArc(g)) { an++; ad += f; } else if (isMep(g)) { mn_++; md += f; } else { tv += vol; dv += vol * f; }
+  });
   meshes.forEach(m => {
     const [id, g, sub, type, zone, vol] = m.userData, f = state(id, vol);
     const ln = m.children[0], tr = (S.TR[m.sk] || 0) / 100;
@@ -159,10 +196,7 @@ function paint() {
       m.material.opacity = g === 'Slab' ? .55 : g === 'ArcOpening' ? .45 : .95;
       if (ln) { ln.material.color.set(0x555555); ln.material.opacity = .35; }
     }
-    m.material.depthWrite = m.material.opacity > .9; m.visible = (!only || f > 0) && (arc || !isArc(g)) && (mep || !isMep(g));
-    if (!m.first || g === 'Detail') return;
-    const k = g + '|' + sub; sum[k] = sum[k] || [0, 0, 0, 0]; sum[k][0]++; sum[k][1] += f >= 1; sum[k][2] += vol; sum[k][3] += vol * f;
-    if (isArc(g)) { an++; ad += f; } else if (isMep(g)) { mn_++; md += f; } else { tv += vol; dv += vol * f; }
+    m.material.depthWrite = m.material.opacity > .9; m.visible = show(g, f);
   });
   const kp = (k, d, t, txt) => { const p = t ? 100 * d / t : 0; document.getElementById('k' + k).textContent = t ? p.toFixed(1) + '% ' + txt : '-'; document.getElementById('b' + k).style.width = p + '%'; };
   kp('S', dv, tv, '(' + dv.toFixed(1) + '/' + tv.toFixed(1) + ' m³)'); kp('A', ad, an, ''); kp('M', md, mn_, '');
@@ -174,12 +208,12 @@ function paint() {
 const ray = new THREE.Raycaster(), mp = new THREE.Vector2();
 ren.domElement.addEventListener('click', ev => {
   const rc = ren.domElement.getBoundingClientRect(); mp.set((ev.clientX - rc.left) / rc.width * 2 - 1, -(ev.clientY - rc.top) / rc.height * 2 + 1); ray.setFromCamera(mp, cam);
-  const hit = ray.intersectObjects(meshes.filter(m => m.visible), false)[0], box = document.getElementById('info');
+  const hit = isReal() ? REAL.pick(ray) : (ray.intersectObjects(meshes.filter(m => m.visible), false)[0] || { object: {} }).object.userData, box = document.getElementById('info');
   if (!hit) { box.style.display = 'none'; return; }
-  const [id, g, sub, type, zone, vol] = hit.object.userData, u = UNIT[hit.object.userData[12] || 'm3'], s = stat(id);
+  const [id, g, sub, type, zone, vol] = hit, u = UNIT[hit[12] || 'm3'], s = stat(id);
   box.style.display = 'block';
-  box.textContent = `${EN(id)}\n${EN(sub)} (${EN(type)})\nZone: ${EN(zone)}\nQuantity ${vol.toFixed(2)} ${u}\n` +
-    (s && s[0] ? 'Done ' + ENd(s[0]) : s ? 'Completed ' + (s[1] || 0) + ' ' + u : 'Not started');
+  box.textContent = `${EN(id)}\n${EN(sub)}${type ? ' (' + EN(type) + ')' : ''}\n` + (g === 'Detail' ? 'Model detail, not a progress item' : `Zone: ${EN(zone)}\nQuantity ${vol.toFixed(2)} ${u}\n`) +
+    (g === 'Detail' ? '' : hit[14] === 1 ? 'In the Revit model, not in the progress workbook yet' : s && s[0] ? 'Done ' + ENd(s[0]) : s ? 'Completed ' + (s[1] || 0) + ' ' + u : 'Not started');
 });
 function loadStatus() {
   const want = sel.value, sc = document.createElement('script'); sc.src = 'status_' + want + '.js?t=' + Date.now();
@@ -195,7 +229,7 @@ const ptog = document.getElementById('ptog');
 function pan(on) { document.body.classList.toggle('pan', on); ptog.textContent = on ? '✕' : '☰ Filters'; ptog.setAttribute('aria-expanded', on); ptog.setAttribute('aria-label', on ? 'Close filters' : 'Open filters'); fit(); }
 ptog.onclick = () => pan(!document.body.classList.contains('pan'));
 pan(window.self === window.top && innerWidth > 1000); build(); loadStatus(); loadWeb(); setInterval(() => { loadStatus(); loadWeb(); }, 30000);
-(function loop() { requestAnimationFrame(loop); ren.render(scene, cam); })();
+(function loop() { requestAnimationFrame(loop); if (isReal() && REAL.ready) REAL.frame(cam); else ren.render(scene, cam); })();
 </script>
 </body>
 </html>
