@@ -73,7 +73,7 @@ window.REAL = (function () {
     items.forEach(({ e, sol }) => {
       const L = LOOK[e[0]];
       sol.forEach((s, i) => {
-        const k = Array.isArray(L) ? L[i] : L || s[1], d = DEF[k] || DEF.CONC, t = B[k] = B[k] || { p: [], n: [], u: [], r: [] }, v = s.slice(2).map(Number); let P, Nn = null, lo = null, hi = null;
+        const k = Array.isArray(L) ? L[i] : L || s[1], d = DEF[k] || (k[0] === '#' ? DEF.FRAME : DEF.CONC), t = B[k] = B[k] || { p: [], n: [], u: [], r: [] }, v = s.slice(2).map(Number); let P, Nn = null, lo = null, hi = null;
         if (s[0] === 'M') P = v;
         else {
           let g = box;
@@ -97,7 +97,7 @@ window.REAL = (function () {
     });
     for (const k in B) {
       const g = new T.BufferGeometry(); [['position', 'p', 3], ['normal', 'n', 3], ['uv', 'u', 2]].forEach(([w, f, z]) => g.setAttribute(w, new T.Float32BufferAttribute(B[k][f], z)));
-      const m = new T.Mesh(g, mats[k] || mats.CONC); m.castShadow = k !== 'GLASS' && k !== 'MESH'; m.receiveShadow = true; m.userData = B[k].r; if (!m.castShadow) m.renderOrder = 2; group.add(m);
+      const m = new T.Mesh(g, matOf(k)); m.castShadow = k !== 'GLASS' && k !== 'MESH'; m.receiveShadow = true; m.userData = B[k].r; if (!m.castShadow) m.renderOrder = 2; group.add(m);
     }
     ground.visible = !ug; scene.add(group); n = 0; key = '';
   }
@@ -105,6 +105,8 @@ window.REAL = (function () {
     const h = ray.intersectObjects(group.children, false)[0]; if (!h) return null; if (ground.visible) { const g = ray.intersectObject(ground)[0]; if (g && g.distance < h.distance) return null; }
     const r = h.object.userData; let lo = 0, hi = r.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (r[m][0] <= h.faceIndex) lo = m; else hi = m - 1; } return r[lo][1];
   }
+  // a look that starts with # is a plain colour (equipment parts)
+  const matOf = k => mats[k] || (k[0] === '#' ? mats[k] = new T.MeshStandardMaterial({ color: new T.Color(k).convertSRGBToLinear(), roughness: .48, metalness: .1, shadowSide: T.DoubleSide, envMapIntensity: .35 }) : mats.CONC);
   const place = (l, d) => l.position.copy(C).addScaledVector(d, 45);
   // one frame; returns quickly once all light samples are gathered
   function frame(cam) {

@@ -65,9 +65,9 @@
 <script src="en.js?v=1"></script>
 <script src="three.min.js"></script>
 <script src="OrbitControls.js"></script>
-<script src="sub_model.js?v=18"></script>
-<script src="sub_sys.js?v=17"></script>
-<script src="real.js?v=2"></script>
+<script src="sub_model.js?v=19"></script>
+<script src="sub_sys.js?v=18"></script>
+<script src="real.js?v=3"></script>
 <script>
 // sub_model.js -> window.SUB_MODEL = {S7:{building, msl0, scope, elements:[[id, group, sub, type, zone, qty, x0,y0,z0,x1,y1,z1, unit, parts|0], ...]}, ...}  parts = [[x0,y0,z0,x1,y1,z1], ...] for walls cut by openings
 // element[14]: 1 = in the Revit model but not in the progress workbook yet (shown, not counted); 2 = counted in the workbook, no longer in the model (counted, not drawn)
@@ -100,7 +100,7 @@ const view = () => (S.VIEW || {})[code]; // camera, centre, shadow width and fin
 // sub_sys.js -> window.SUB_SYS = {MAT:{key:'#rrggbb'}, <code>:{id: key | [key, 'B,key,x0..z1;C,key,ax..bz,r;...']}} from the R10 Revit spec (same colours as Revit)
 const S = window.SUB_SYS, cyl = new THREE.CylinderGeometry(1, 1, 1, 16), Y = new THREE.Vector3(0, 1, 0);
 const LEG_PROG = [['#2ecc71', 'Done'], ['#5dade2', 'Partly done'], ['#d5d8dc', 'Structure'], ['#eadcc0', 'Architecture'], ['#c39bd3', 'MEP']];
-const LEG_G5 = [['#2ecc71', 'Structure/architecture done'], ['STR', 'Structure (transparent)'], ['AC_FCU', 'A/C FCU/CDU'], ['AC_FAN', 'Exhaust fans'], ['EE_LIGHT', 'Lighting'], ['EE_PANEL', 'Panels'], ['EE_TRAY', 'Cable trays'], ['EE_TRAFO', 'Transformers'], ['EE_GND', 'Grounding'], ['SN_CW', 'Cold water'], ['SN_D', 'Drainage'], ['SN_TANK', 'Tanks/pumps'], ['DOOR_STEEL', 'Doors'], ['GLASS', 'Windows'], ['CHECKER', 'Cable entry steel covers'], ['PVC', 'Duct bank pipes'], ['FIN_POLISH', 'Polished stair finish'], ['FIN_TILE', 'Tiled stair finish'], ['#00ff66', 'Green edge = MEP done']];
+const LEG_G5 = [['#2ecc71', 'Structure/architecture done'], ['STR', 'Structure (transparent)'], ['AC_FCU', 'A/C FCU/CDU'], ['AC_FAN', 'Exhaust fans'], ['EE_LIGHT', 'Lighting'], ['EE_PANEL', 'Panels'], ['EE_TRAY', 'Cable trays'], ['EE_TRAFO', 'Transformers'], ['EE_GND', 'Grounding'], ['FIRE', 'Fire alarm/extinguishers'], ['EE_COMM', 'Telephone/data/CCTV'], ['SN_CW', 'Cold water'], ['SN_D', 'Drainage'], ['SN_TANK', 'Tanks/pumps'], ['DOOR_STEEL', 'Doors'], ['GLASS', 'Windows'], ['CHECKER', 'Cable entry steel covers'], ['PVC', 'Duct bank pipes'], ['FIN_POLISH', 'Polished stair finish'], ['FIN_TILE', 'Tiled stair finish'], ['#00ff66', 'Green edge = MEP done']];
 // web: approved ticks from LINE (bot ?f=prog&site=demco -> {id: [done, date, qty]}) on top of the Excel status until Excel pulls them
 const EXEC = 'https://script.google.com/macros/s/AKfycbxK6iPF0Zu040b7DzC9ZdmTgmilWA9uvXeviddAJfY9S5VsfNaGMlx8-ca_fUHaq7C9/exec';
 let web = {};
@@ -127,7 +127,7 @@ function build() {
     const sol = Array.isArray(sy) ? sy[1].split(';').map(s => s.split(',')) : (e[13] || [e.slice(6, 12)]).map(b => ['B', key, ...b]);
     if (sol[0][0] === '') return;
     if (isReal()) { items.push({ e, sol }); return; }
-    sol.forEach((s, k) => {
+    (isMep(e[1]) && sol.length > 12 && sol.every(s => s[1] === sol[0][1]) ? [merge(sol)] : sol).forEach((s, k) => {
       const m = new THREE.Mesh(s[0] === 'C' ? cyl : s[0] === 'M' ? tri(s) : geo, new THREE.MeshLambertMaterial({ transparent: true }));
       const v = s.slice(2).map(Number);
       if (s[0] === 'C') {
@@ -136,7 +136,7 @@ function build() {
         m.quaternion.setFromUnitVectors(Y, d.normalize());
         v.splice(0, 7, ...[0, 1, 2].map(i => Math.min(a.getComponent(i), b.getComponent(i))), ...[0, 1, 2].map(i => Math.max(a.getComponent(i), b.getComponent(i))));
       } else if (s[0] === 'M') {
-        m.add(new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), new THREE.LineBasicMaterial({ color: 0x555555, transparent: true, opacity: .35 })));
+        m.add(new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, s.angle || 1), new THREE.LineBasicMaterial({ color: 0x555555, transparent: true, opacity: .35 })));
         m.geometry.computeBoundingBox(); const q = m.geometry.boundingBox; v.splice(0, v.length, ...q.min.toArray(), ...q.max.toArray());
       } else {
         m.scale.set(Math.max(v[3] - v[0], .02), Math.max(v[4] - v[1], .02), Math.max(v[5] - v[2], .02));
@@ -158,6 +158,17 @@ function build() {
   ctl.target.copy(c); cam.position.set(c.x - r * .6, c.y - r * .9, c.z + r * .6); ctl.update();
   paint();
 }
+// equipment made of many solids: one triangle list instead of one mesh per solid
+const merge = sol => {
+  const out = ['M', sol[0][1]], m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), cy = new THREE.CylinderGeometry(1, 1, 1, 8).toNonIndexed(), bx = geo.toNonIndexed();
+  sol.forEach(s => {
+    const v = s.slice(2).map(Number); if (s[0] === 'M') { for (const x of v) out.push(x); return; }
+    if (s[0] === 'C') { const a = new THREE.Vector3(v[0], v[1], v[2]), d = new THREE.Vector3(v[3], v[4], v[5]).sub(a), l = d.length(); m4.compose(a.addScaledVector(d, .5), q.setFromUnitVectors(Y, d.clone().normalize()), new THREE.Vector3(v[6], l, v[6])); }
+    else m4.makeTranslation((v[0] + v[3]) / 2, (v[1] + v[4]) / 2, (v[2] + v[5]) / 2).scale(new THREE.Vector3(v[3] - v[0], v[4] - v[1], v[5] - v[2]));
+    const g = (s[0] === 'C' ? cy : bx).clone().applyMatrix4(m4); for (const x of g.attributes.position.array) out.push(x); g.dispose();
+  });
+  cy.dispose(); bx.dispose(); out.angle = 50; return out;
+};
 const tri = s => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(s.slice(2).map(Number), 3)); g.computeVertexNormals(); return g; };
 // -EE-GG- = buried ground grid, only drawn when the ground is off
 // roof level parts that hide the rooms: roof slab, roof beams, ceilings and what is fixed to them
