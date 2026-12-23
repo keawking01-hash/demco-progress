@@ -65,9 +65,9 @@
 <script src="en.js?v=1"></script>
 <script src="three.min.js"></script>
 <script src="OrbitControls.js"></script>
-<script src="sub_model.js?v=16"></script>
-<script src="sub_sys.js?v=15"></script>
-<script src="real.js?v=1"></script>
+<script src="sub_model.js?v=17"></script>
+<script src="sub_sys.js?v=16"></script>
+<script src="real.js?v=2"></script>
 <script>
 // sub_model.js -> window.SUB_MODEL = {S7:{building, msl0, scope, elements:[[id, group, sub, type, zone, qty, x0,y0,z0,x1,y1,z1, unit, parts|0], ...]}, ...}  parts = [[x0,y0,z0,x1,y1,z1], ...] for walls cut by openings
 // element[14]: 1 = in the Revit model but not in the progress workbook yet (shown, not counted); 2 = counted in the workbook, no longer in the model (counted, not drawn)
@@ -96,6 +96,7 @@ addEventListener('hashchange', () => pickB(location.hash.slice(1)));
 const on = i => document.getElementById(i).checked, isReal = () => !!(S.LOOK || {})[code] && on('real');
 ['real', 'roof', 'gnd'].forEach(i => document.getElementById(i).onchange = () => { if (i === 'real') build(); else paint(); });
 let items = [];
+const view = () => (S.VIEW || {})[code]; // camera, centre, shadow width and finish note per building; without it the values of S6 are used
 // sub_sys.js -> window.SUB_SYS = {MAT:{key:'#rrggbb'}, <code>:{id: key | [key, 'B,key,x0..z1;C,key,ax..bz,r;...']}} from the R10 Revit spec (same colours as Revit)
 const S = window.SUB_SYS, cyl = new THREE.CylinderGeometry(1, 1, 1, 16), Y = new THREE.Vector3(0, 1, 0);
 const LEG_PROG = [['#2ecc71', 'Done'], ['#5dade2', 'Partly done'], ['#d5d8dc', 'Structure'], ['#eadcc0', 'Architecture'], ['#c39bd3', 'MEP']];
@@ -149,7 +150,7 @@ function build() {
     });
   });
   if (isReal()) { // eye on the entrance corner, above-ground part in frame
-    const a = Math.max(1, 1.25 / cam.aspect); ctl.target.set(8, 5.6, 1.9); cam.position.set(8 - 14.5 * a, 5.6 - 18.5 * a, 1.9 + 6.2 * a); ctl.update(); return paint();
+    const { at, eye, fit: ft } = view() || { at: [8, 5.6, 1.9], eye: [-14.5, -18.5, 6.2], fit: 1.25 }, a = Math.max(1, ft / cam.aspect); ctl.target.set(...at); cam.position.set(...at.map((v, i) => v + eye[i] * a)); ctl.update(); return paint();
   }
   ctl.maxPolarAngle = Math.PI;
   const c = new THREE.Vector3((mn[0] + mx[0]) / 2, (mn[1] + mx[1]) / 2, (mn[2] + mx[2]) / 2);
@@ -168,10 +169,10 @@ function paint() {
   if (real) {
     if (!REAL.ready) REAL.init(ren);
     const ug = !on('gnd'), roof = on('roof'), sig = [only, arc, mep, ug, roof, only ? JSON.stringify(status) + JSON.stringify(web) : ''].join('|');
-    if (items.sig !== sig) { items.sig = sig; REAL.build(items.filter(({ e }) => show(e[1], state(e[0], e[5])) && (roof || !isRoof(e)) && (ug || !e[0].includes('-EE-GG-'))), S.LOOK[code], ug); }
+    if (items.sig !== sig) { items.sig = sig; REAL.build(items.filter(({ e }) => show(e[1], state(e[0], e[5])) && (roof || !isRoof(e)) && (ug || !e[0].includes('-EE-GG-'))), S.LOOK[code], ug, view()); }
     ctl.maxPolarAngle = ug ? Math.PI : Math.PI / 2 - .02;
   }
-  document.getElementById('legend').innerHTML = real ? 'Black aluminium, laminated glass and floor types follow the contract. Paint, steel-door, louvre, epoxy and roof colours are assumed; cubicle fronts are illustrative.' : (g5 ? LEG_G5 : LEG_PROG).map(([c, t]) => `<span><i class="sw" style="background:${S.MAT[c] || c}"></i>${t}</span>`).join('');
+  document.getElementById('legend').innerHTML = real ? (view() || {}).note || 'Black aluminium, laminated glass and floor types follow the contract. Paint, steel-door, louvre, epoxy and roof colours are assumed; cubicle fronts are illustrative.' : (g5 ? LEG_G5 : LEG_PROG).map(([c, t]) => `<span><i class="sw" style="background:${S.MAT[c] || c}"></i>${t}</span>`).join('');
   if (box_.style.bottom !== legB()) fit();
   let tv = 0, dv = 0, an = 0, ad = 0, mn_ = 0, md = 0;
   M[code].elements.forEach(([id, g, sub, , , vol, , , , , , , , , extra]) => { // progress is counted from the element list, whatever is drawn

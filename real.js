@@ -16,6 +16,10 @@ window.REAL = (function () {
   const checker = (g, n) => { flat('#7d8184')(g, n); const s = n / 8; g.lineCap = 'round'; for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) { const x = (i + .5) * s, y = (j + .5) * s, d = (i + j) % 2 ? 1 : -1; for (const [c, o] of [['#4d5154', 2], ['#b4b8ba', 0]]) { g.strokeStyle = c; g.lineWidth = s * .16; g.beginPath(); g.moveTo(x - s * .27, y - d * s * .27 + o); g.lineTo(x + s * .27, y + d * s * .27 + o); g.stroke(); } } };
   const grate = (g, n) => { flat('#15171a')(g, n); const s = n / 10; for (let i = 0; i < 10; i++) { g.fillStyle = '#85898b'; g.fillRect(i * s, 0, s * .32, n); g.fillStyle = '#a5a8a9'; g.fillRect(i * s, 0, s * .1, n); } g.fillStyle = '#75797b'; for (const y of [0, .5]) g.fillRect(0, y * n, n, n * .03); };
   // cubicle front, stretched to each side face: door joint, hinges and handle
+  // housing of transformers and generators: two door leaves and ventilation louvres
+  const cubicle = (g, n) => { flat('#c3c9c4')(g, n); noise(g, n, 900, .03, 6, .015); g.strokeStyle = '#7d8480'; g.lineWidth = n * .007; for (const x of [.04, .5]) g.strokeRect(n * x, n * .05, n * .46, n * .9); g.fillStyle = '#5c625f'; for (const x of [.13, .59]) for (let i = 0; i < 9; i++) g.fillRect(n * x, n * (.13 + i * .025), n * .28, n * .011); g.fillStyle = '#4a4d4f'; g.fillRect(n * .455, n * .48, n * .018, n * .09); };
+  // chain-link: transparent canvas with diagonal wires
+  const mesh = (g, n) => { g.clearRect(0, 0, n, n); const s = n / 6; g.lineWidth = n * .014; for (const [c, o] of [['#5f676c', 2], ['#c3cacd', 0]]) { g.strokeStyle = c; g.beginPath(); for (let i = -6; i <= 12; i++) { g.moveTo(i * s, o); g.lineTo(i * s + n, n + o); g.moveTo(i * s, o); g.lineTo(i * s - n, n + o); } g.stroke(); } };
   const panel = (g, n) => { flat('#d3d5d2')(g, n); noise(g, n, 900, .03, 6, .015); g.strokeStyle = '#7f8380'; g.lineWidth = n * .008; g.strokeRect(n * .03, n * .02, n * .94, n * .96); g.strokeStyle = '#a6a9a6'; g.lineWidth = n * .005; g.strokeRect(n * .08, n * .06, n * .84, n * .88); g.fillStyle = '#4a4d4f'; g.fillRect(n * .84, n * .47, n * .03, n * .1); };
   // name: [texture painter|0, tile size m, colour, roughness, metalness, extra]
   const DEF = {
@@ -23,10 +27,11 @@ window.REAL = (function () {
     ARC_ROOF: [speck('#b7bab8', 7000, .06, 30, .03), 3, 0, .55, 0], EPOXY: [speck('#8f9693', 1500, .03, 10, .012), 4, 0, .3, 0, { env: .4 }], VINYL: [grid('#c9bfae', '#a39a8b', 4, 1.5), 1.2, 0, .5, 0], TILE: [grid('#dcd8cf', '#99958d', 4, 4), 1.2, 0, .35, 0], FIN_POLISH: [speck('#b8b4aa', 7000, .08, 30, .04), 2, 0, .45, 0], TBAR: [grid('#f1f1ee', '#c8c9c8', 2, 7), 1.2, 0, .95, 0],
     FRAME: [0, 1, '#1d1e20', .38, .6], DOOR_AL: [0, 1, '#1d1e20', .38, .6], DOOR_STEEL: [speck('#7d868c', 1500, .02, 6, .012), 1, 0, .48, .15], DOOR_WOOD: [wood, 1, 0, .6, 0], GLASS: [0, 1, '#8fa6a6', .03, 0, { op: .3 }], NOSING: [0, 1, '#2c2d30', .7, 0], RAIL: [0, 1, '#8d9498', .42, .35], GALV: [speck('#b3b8bb', 1500, .06, 26, .05), .6, 0, .42, .75], CHECKER: [checker, .24, 0, .45, .7, { bump: .004 }], GRATE: [grate, .4, 0, .7, .1],
     AC_FCU: [0, 1, '#f0f0ec', .45, 0], AC_CDU: [0, 1, '#dfddd3', .5, 0], AC_FAN: [0, 1, '#aab0b3', .45, .4], AC_LOUV: [0, 1, '#1d1e20', .4, .6], DARK: [0, 1, '#1b1c1e', .6, 0], EE_LIGHT: [0, 1, '#ffffff', .5, 0, { em: 1.1 }], EE_POWER: [0, 1, '#f2f1ec', .45, 0], EE_PANEL: [panel, 0, 0, .45, .1], EE_TRAFO: [0, 1, '#6d7a72', .5, .2], EE_GND: [0, 1, '#b8703f', .35, .9],
-    FIRE: [0, 1, '#b3151a', .3, .1], SN_FIX: [0, 1, '#f7f7f4', .12, 0], INOX: [speck('#c9cdcf', 800, .03, 14, .04), 1, 0, .25, .95], PUMP: [0, 1, '#2f5f8a', .4, .3], PIPE: [0, 1, '#a7adb0', .45, 0], SN_CW: [0, 1, '#6f94ad', .45, 0], PVC: [0, 1, '#d9a441', .5, 0], DB_CONC: [speck('#a9a7a1', 9000, .12, 40, .05), 2, 0, .95, 0]
+    FIRE: [0, 1, '#b3151a', .3, .1], SN_FIX: [0, 1, '#f7f7f4', .12, 0], INOX: [speck('#c9cdcf', 800, .03, 14, .04), 1, 0, .25, .95], PUMP: [0, 1, '#2f5f8a', .4, .3], PIPE: [0, 1, '#a7adb0', .45, 0], SN_CW: [0, 1, '#6f94ad', .45, 0], PVC: [0, 1, '#d9a441', .5, 0], DB_CONC: [speck('#a9a7a1', 9000, .12, 40, .05), 2, 0, .95, 0],
+    ALU: [0, 1, '#b4b9bc', .4, .6], CUBICLE: [cubicle, 0, 0, .5, .1], GRAVEL: [speck('#8e8a83', 30000, .5, 60, .06), 1, 0, 1, 0, { bump: .01 }], MESH: [mesh, .42, 0, .5, .3, { op: 1 }]
   };
   let ren, out, accum, quad, ocam, scene, sun, sky, amb, env, mats, group = null, ground, dome, ranges = [], n = 0, key = '', rt = true;
-  const N = 96, SUN = new T.Vector3(-.46, -.66, .72).normalize(), C = new T.Vector3(8, 6, 1.5), old = {};
+  const N = 96, SUN = new T.Vector3(-.46, -.66, .72).normalize(), MID = [8, 6, 1.5], C = new T.Vector3(...MID);
   function skyTex(below, up = ['#5f94cc', '#93b9de', '#d6e3ec']) { // vertical gradient used for the visible sky and for reflections
     const c = document.createElement('canvas'); c.width = 8; c.height = 256; const g = c.getContext('2d'), q = g.createLinearGradient(0, 0, 0, 256);
     [[0, up[0]], [.3, up[1]], [.47, up[2]], [.5, '#dfe6e8'], [.52, below[0]], [1, below[1]]].forEach(s => q.addColorStop(...s)); g.fillStyle = q; g.fillRect(0, 0, 8, 256);
@@ -58,7 +63,10 @@ window.REAL = (function () {
     quad.show = mk('void main(){vec3 c=texture2D(t,v).rgb*a;c=clamp(c*(2.51*c+.03)/(c*(2.43*c+.59)+.14),0.,1.);gl_FragColor=vec4(mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(.0031308,c)),1.);}', { t: { value: null }, a: { value: .62 } });
   }
   // el: [{id, e, sol:[[kind,key,...numbers]]}] already filtered by the panel; ug = show underground (no ground surface)
-  function build(items, LOOK, ug) {
+  // view (SUB_SYS.VIEW[code]): mid = centre of the building, half = half width of the shadow area; without it the values of S6 are used
+  function build(items, LOOK, ug, view) {
+    C.set(...(view ? view.mid : MID)); ground.position.set(C.x, C.y, -.012);
+    [sun, sky].forEach(l => { const c = l.shadow.camera, h = view ? view.half : 19; l.target.position.copy(C); l.target.updateMatrixWorld(); c.left = c.bottom = -h; c.right = c.top = h; c.updateProjectionMatrix(); l.shadow.normalBias = view ? .06 : .02; });
     if (group) { scene.remove(group); group.traverse(o => o.geometry && o.geometry.dispose()); }
     group = new T.Group(); ranges = []; const B = {}, a = new T.Vector3(), b = new T.Vector3(), c = new T.Vector3(), nn = new T.Vector3(), m4 = new T.Matrix4(), q = new T.Quaternion(), Y = new T.Vector3(0, 1, 0), box = new T.BoxGeometry(1, 1, 1).toNonIndexed(), cyls = {};
     const cyl = r => cyls[r > .03 ? 20 : 8] = cyls[r > .03 ? 20 : 8] || new T.CylinderGeometry(1, 1, 1, r > .03 ? 20 : 8).toNonIndexed();
@@ -89,7 +97,7 @@ window.REAL = (function () {
     });
     for (const k in B) {
       const g = new T.BufferGeometry(); [['position', 'p', 3], ['normal', 'n', 3], ['uv', 'u', 2]].forEach(([w, f, z]) => g.setAttribute(w, new T.Float32BufferAttribute(B[k][f], z)));
-      const m = new T.Mesh(g, mats[k] || mats.CONC); m.castShadow = k !== 'GLASS'; m.receiveShadow = true; m.userData = B[k].r; if (k === 'GLASS') m.renderOrder = 2; group.add(m);
+      const m = new T.Mesh(g, mats[k] || mats.CONC); m.castShadow = k !== 'GLASS' && k !== 'MESH'; m.receiveShadow = true; m.userData = B[k].r; if (!m.castShadow) m.renderOrder = 2; group.add(m);
     }
     ground.visible = !ug; scene.add(group); n = 0; key = '';
   }
